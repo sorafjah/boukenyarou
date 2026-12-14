@@ -135,8 +135,10 @@ export function wall(x0, x1, z0, z1, top, bottom, mat = MAT.stone, opts = {}) {
   const w = Math.abs(x1 - x0), d = Math.abs(z1 - z0), h = top - bottom;
   const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), fitMat(mat, Math.max(w, d), h));
   m.position.set((x0 + x1) / 2, bottom + h / 2, (z0 + z1) / 2); m.castShadow = opts.cast !== false; m.receiveShadow = true;
-  scene.add(m); return addSolid(m, w, h, d, { kind: 'wall', ...opts });
+  scene.add(m); if (h > 2.5 && !opts.noOcc) occluders.push(m);
+  return addSolid(m, w, h, d, { kind: 'wall', ...opts });
 }
+export const occluders = [];
 // 見えない壁
 export function invisibleWall(x0, x1, z0, z1, top, bottom) {
   const o = new THREE.Object3D(); o.position.set((x0 + x1) / 2, (top + bottom) / 2, (z0 + z1) / 2);
@@ -288,12 +290,14 @@ export function placeCarry(c) {
 }
 
 // ============ ひろう武器 ============
-const pickups = [];
+export const pickups = [];
 export function addPickup(kind, x, y, z) {
   const g = new THREE.Group();
   const model = robot.weapons[kind].clone(); model.visible = true; model.rotation.set(0, 0, kind === 'bazooka' ? 0 : 0.6); model.scale.setScalar(1.5); g.add(model);
   const ring = new THREE.Mesh(new THREE.TorusGeometry(0.6, 0.06, 8, 24), new THREE.MeshBasicMaterial({ color: 0xffe066 }));
   ring.rotation.x = Math.PI / 2; ring.position.y = -0.7; g.add(ring);
+  const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 5, 12, 1, true), new THREE.MeshBasicMaterial({ color: 0xffe066, transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide }));
+  beam.position.y = 1.8; g.add(beam);
   g.position.set(x, y + 0.9, z); scene.add(g);
   const p = { kind, g, home: V(x, y, z), active: true, cool: 0 };
   pickups.push(p); return p;
@@ -526,16 +530,27 @@ function throwCarry() {
   c.m.position.copy(P.pos).add(V(0, 2.3, 0)).addScaledVector(dir, 0.6);
   sfx.throw(); P.atkT = 0.2;
 }
+let grabLabel = '';
 function updateCarries(dt) {
+  const lab = P.held ? 'はなす' : 'つかむ';
+  if (lab !== grabLabel) { grabLabel = lab; const b = $('btnGrab'); if (b) { b.textContent = lab; b.setAttribute('aria-label', lab); b.classList.toggle('release', !!P.held); } }
   for (const c of carries) {
     if (c.state === 'held') {
       c.m.position.lerp(P.pos.clone().add(V(0, 2.0 + c.size * 0.5, 0)), Math.min(1, dt * 20));
       c.m.rotation.y = P.facing;
     } else if (c.state === 'fly') {
-      c.t += dt; c.vel.y -= 22 * dt; c.m.position.addScaledVector(c.vel, dt);
+      c.t += dt; c.vel.y -= 22 * dt;
+      const prev = c.m.position.clone(); c.m.position.addScaledVector(c.vel, dt);
       c.m.rotation.x -= dt * 6;
       let hit = false;
-      for (const t of targets) if (t.active() && t.center().distanceTo(c.m.position) < t.radius + 0.6) { t.hit(2, c.m.position.clone().sub(c.vel), 'throw'); hit = true; }
+      // 1フレームで すりぬけないように、うごいた線ぶんで あたりを見る
+      const seg = c.m.position.clone().sub(prev), segL2 = Math.max(seg.lengthSq(), 1e-6);
+      for (const t of targets) {
+        if (!t.active()) continue;
+        const ctr = t.center(); const k = clamp(ctr.clone().sub(prev).dot(seg) / segL2, 0, 1);
+        const q = prev.clone().addScaledVector(seg, k);
+        if (q.distanceTo(ctr) < t.radius + 0.85) { t.hit(2, q.clone().sub(c.vel.clone().multiplyScalar(0.05)), 'throw'); hit = true; }
+      }
       if (hit || c.m.position.y < P.killY || (c.t > 0.05 && pointInSolid(c.m.position, 0.3))) {
         if (c.m.position.y < P.killY && P.fallKind === 'water') burst(c.m.position, 'splash', 8, 4, 0.15);
         if (c.breakable) breakCarry(c);
@@ -641,6 +656,30 @@ function animateRobot(dt, time) {
 const camPos = V(0, 6, 11), camLook = V();
 let camSnap = true;
 export function snapCamera() { camSnap = true; }
+// ============ カメラと主人公のあいだの壁を すけさせる ============
+const occRay = new THREE.Raycaster();
+const occFaded = new Map();
+function fadeOccluders(focus) {
+  const origin = V(focus.x, focus.y + 1.2, focus.z);
+  const dir = origin.clone().sub(camera.position); const len = dir.length();
+  const hitSet = new Set();
+  if (len > 0.5) {
+    dir.divideScalar(len);
+    occRay.set(camera.position, dir); occRay.far = len - 0.3;
+    const hits = occRay.intersectObjects(occluders, false);
+    for (const h of hits) hitSet.add(h.object);
+    // カメラが壁の中に入りそうな時も
+  }
+  for (const m of occluders) {
+    let e = occFaded.get(m);
+    const want = hitSet.has(m) ? 0.12 : 1;
+    if (!e) { if (want === 1) continue; const fm = m.material.clone(); fm.transparent = true; fm.depthWrite = false; e = { orig: m.material, fm, a: 1 }; occFaded.set(m, e); }
+    e.a += (want - e.a) * 0.25;
+    if (Math.abs(e.a - want) < 0.02) e.a = want;
+    if (e.a >= 0.999) { m.material = e.orig; occFaded.delete(m); }
+    else { e.fm.opacity = e.a; m.material = e.fm; }
+  }
+}
 function updateCamera(dt) {
   const focus = P.state === 'flat' ? robot.root.position : P.pos;
   let dy = cam.targetYaw - cam.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
@@ -661,6 +700,7 @@ function updateCamera(dt) {
   camPos.lerp(desired, Math.min(1, dt * 5));
   camLook.lerp(look, Math.min(1, dt * 8));
   camera.position.copy(camPos);
+  fadeOccluders(focus);
   if (FX.shake > 0) { camera.position.add(V(rand(-1, 1), rand(-1, 1), rand(-1, 1)).multiplyScalar(FX.shake * 0.6)); FX.shake = Math.max(0, FX.shake - dt * 1.2); }
   camera.lookAt(camLook);
   sun.position.set(focus.x + sunOffset.x, focus.y + sunOffset.y, focus.z + sunOffset.z);

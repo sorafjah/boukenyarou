@@ -102,21 +102,25 @@ function islandMesh(r) {
 
 // ============ エリア1：うきしま ============
 const JUMP_T = 0.62;
+// しずむ島：しばらく安全 → ぐらぐら ゆれる(1.4秒) → しずむ → もどる
+const SINK_P = 8;
+const sinkU = (t, ph) => ((t + ph) % SINK_P + SINK_P) % SINK_P;
+const SHAKE0 = 3.4, SINK0 = 4.8;
 const sinkY = (t, period, ph) => {
-  const u = ((t + ph) % period + period) % period;
-  if (u < 2.4) return 0;
-  if (u < 2.9) { const k = (u - 2.4) / 0.5; return -2.4 * k * k; }
-  if (u < 3.7) return -2.4;
-  const k = (u - 3.7) / (period - 3.7); return -2.4 * (1 - k) * (1 - k);
+  const u = sinkU(t, ph);
+  if (u < SINK0) return 0;
+  if (u < SINK0 + 0.8) { const k = (u - SINK0) / 0.8; return -2.4 * k * k; }
+  if (u < 6.6) return -2.4;
+  const k = (u - 6.6) / (SINK_P - 6.6); return -2.4 * (1 - k) * (1 - k);
 };
-const sinkShake = (t, period, ph) => { const u = ((t + ph) % period + period) % period; return u > 1.8 && u < 2.4 ? Math.sin(t * 50) * 0.08 : 0; };
+const sinkShake = (t, period, ph) => { const u = sinkU(t, ph); return u > SHAKE0 && u < SINK0 + 0.1 ? Math.sin(t * 38) * (0.04 + 0.12 * (u - SHAKE0) / (SINK0 - SHAKE0)) : 0; };
 const ISL = [
   { z: -6, r: 1.5, off: t => V(0, 0, 0), safe: true },
   { z: -10.6, r: 1.4, off: t => V(0, 0.35 * Math.sin(t * 1.6), 0), safe: true },
   { z: -15.2, r: 1.4, off: t => V(2.2 * Math.sin(t * 1.3), 0, 0), safe: true },
-  { z: -19.8, r: 1.4, off: t => V(sinkShake(t, 4.2, 0), sinkY(t, 4.2, 0), 0), safe: false, sink: [4.2, 0] },
+  { z: -19.8, r: 1.4, off: t => V(sinkShake(t, 8, 0), sinkY(t, 8, 0), 0), safe: false, sink: [8, 0] },
   { z: -24.4, r: 1.3, off: t => V(2.6 * Math.sin(t * 1.7 + 1), 0, 0), safe: true },
-  { z: -29.0, r: 1.3, off: t => V(sinkShake(t, 3.8, 2) + Math.sin(t * 1.1) * 0.8, sinkY(t, 3.8, 2), 0), safe: false, sink: [3.8, 2] },
+  { z: -29.0, r: 1.3, off: t => V(sinkShake(t, 8, 3) + Math.sin(t * 1.1) * 0.8, sinkY(t, 8, 3), 0), safe: false, sink: [8, 3] },
   { z: -33.6, r: 1.3, off: t => V(1.8 * Math.sin(t * 2.1), 0.3 * Math.sin(t * 1.2), 0), safe: true },
   { z: -38.2, r: 0, off: t => V(0, 0, 0), safe: true, pad: true },   // ゴールの台
 ];
@@ -133,9 +137,13 @@ function buildIslands() {
   arrow.rotation.x = Math.PI; scene.add(arrow);
 }
 let ring, arrow;
+// ちかくに来て(よこの ずれが小さい)、しずむ前なら のりうつれる
 function islandGood(j, t) {
-  const a = islandTop(j, t), b = islandTop(j, t + JUMP_T);
-  return a.distanceTo(b) < 0.85 && b.y > -0.35;
+  const b = islandTop(j, t + JUMP_T);
+  const dx = b.x - P.pos.x, dz = b.z - P.pos.z;
+  if (Math.hypot(dx, dz) > 5.6 || b.y < -0.3) return false;
+  const k = ISL[j].sink; if (k) { const u = sinkU(t + JUMP_T, k[1]); if (u > SHAKE0 - 0.3 && u < SINK_P - 0.1) return false; }
+  return true;
 }
 
 // ============ エリア2：すべる坂 ============
@@ -248,11 +256,14 @@ function onTap() {
     const j = cur + 1; if (j >= ISL.length) return;
     const t = clock;
     const aim = islandTop(j, t);
-    sfx.jump();
     if (islandGood(j, t)) {
+      sfx.jump();
       startFlight(() => islandTop(j, clock), JUMP_T, 1.6, () => landIsland(j));
     } else {
-      startFlight(() => V(aim.x, WATER_Y - 0.4, aim.z), 0.8, 1.8, () => fall(10));
+      // まだ とおい／しずみそう：その場で ぴょんと はねるだけ（おちない）
+      const here = P.pos.clone();
+      startFlight(() => { const c = islandTop(cur, clock); return c; }, 0.35, 0.7, () => { P.pose = 'stand'; });
+      showHint(ISL[j].sink && sinkU(t, ISL[j].sink[1]) > SHAKE0 - 0.3 ? 'ゆれてる！ しずむよ。ちょっと まとう' : 'まだ ちょっと とおいよ。ちかづいたら タップ！');
     }
   } else if (phase === 'ropes') {
     if (hang < 0) {
@@ -441,7 +452,7 @@ start({
     input.onTap = onTap; input.onSwipe = onSwipe;
     setOnRespawn(onRespawn);
   },
-  onStart() { showMsg('エリア1 うきしま！', 1.8); showHint('めじるしが みどりの ときに タップ！'); },
+  onStart() { showMsg('エリア1 うきしま！', 1.8); showHint('みどりの わっかが でたら タップで のりうつる！ ゆれる島は すぐ にげて'); },
   update,
 });
 

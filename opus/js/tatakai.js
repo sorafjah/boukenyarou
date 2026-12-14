@@ -1,8 +1,8 @@
 // ステージ3 たたかい：ようかんで ガイコツ・よろい・目が光る石像と たたかう
 import {
-  THREE, sfx, V, rand, clamp, lerp, scene, hemi, sun, sunOffset, P, cam, MAT, TEX, fitMat, canvasTex,
+  THREE, camera, sfx, V, rand, clamp, lerp, scene, hemi, sun, sunOffset, P, cam, MAT, TEX, fitMat, canvasTex,
   platform, wall, addSolid, refreshSolid, burst, showMsg, showHint, setBoss, addShake, hurt, flatten,
-  addCrate, addPickup, addCheckpoint, setCheckpoint, setOnRespawn, addTarget, removeTarget, stageClear, start, state,
+  pickups, addCrate, addPickup, addCheckpoint, setCheckpoint, setOnRespawn, addTarget, removeTarget, stageClear, start, state,
 } from './engine.js';
 import { makeSkeleton } from './robot.js';
 
@@ -91,6 +91,8 @@ function updateGates(dt) {
     const was = gt.open;
     gt.open = clamp(gt.open + (gt.want ? dt * 0.8 : -dt * 2), 0, 1);
     if (was === 0 && gt.open > 0) sfx.gate();
+    const gz = gt.g.position.z;
+    gt.g.visible = !(P.pos.z < gz - 0.3 && camera.position.z > gz - 0.3);   // 主人公が門のむこうにいて、カメラが手前なら 門をけす
     gt.g.position.y = 2.2 - gt.open * 4.6;   // ゆかに しずむ（カメラの じゃまに ならない）
     gt.solid.disabled = gt.open > 0.55; refreshSolid(gt.solid);
   }
@@ -247,7 +249,7 @@ class Knight {
     const fd = V(-Math.sin(this.root.rotation.y), 0, -Math.cos(this.root.rotation.y));
     const toF = from.clone().sub(this.pos).setY(0).normalize();
     const front = fd.dot(toF) > 0.25;
-    if (this.shield && front && how !== 'boom') {
+    if (this.shield && front && how !== 'boom' && how !== 'throw') {
       if (how === 'axe') { this.breakShield(); }
       else {
         sfx.clank(); burst(this.pos.clone().add(V(0, 1.3, 0)).addScaledVector(fd, 0.6), 'spark', 8, 4, 0.07, { life: 0.3, g: 0 });
@@ -375,7 +377,7 @@ function buildBoss() {
     const marker = new THREE.Mesh(new THREE.RingGeometry(1.3, 1.9, 28), new THREE.MeshBasicMaterial({ color: 0xff2a1a, transparent: true, opacity: 0.6, side: THREE.DoubleSide, depthWrite: false }));
     marker.rotation.x = -Math.PI / 2; marker.visible = false; scene.add(marker);
     const fo = { g: f, glow, home, marker, state: 'rest', t: 0, target: V(), side: s, from: V() };
-    fo.tg = addTarget({ active: () => fo.state === 'stuck' && boss.alive, center: () => fo.g.position.clone(), radius: 1.3, tall: 1.8, aim: false, hit: (d, fr, how) => { if (how === 'throw') return false; damageBoss(d); fo.glow.material.opacity = 0.9; return true; } });
+    fo.tg = addTarget({ active: () => fo.state === 'stuck' && boss.alive, center: () => fo.g.position.clone(), radius: 1.3, tall: 1.8, aim: false, hit: (d, fr, how) => { damageBoss(how === 'throw' ? 1 : d); fo.glow.material.opacity = 0.9; return true; } });
     boss.fists.push(fo);
   }
   boss.eyeTarget = addTarget({ active: () => boss.alive, melee: false, center: () => boss.head.localToWorld(V(0, 1.35, -1.2)), radius: 1.2, aim: true,
@@ -403,6 +405,7 @@ function bossDie() {
   sfx.boom(); setTimeout(() => sfx.crumble(), 300); setTimeout(() => sfx.boom(), 700);
   showMsg('やったー！ 石像を たおした！', 2.5);
 }
+let bazHint = 1;
 function wakeBoss() {
   boss.state = 'wake'; boss.t = 0; sfx.rumble(); addShake(0.4);
   showMsg('石像の 目が 光った…！', 2);
@@ -525,7 +528,7 @@ function buildMansion() {
   P.killY = -6; P.fallKind = 'pit';
 
   // 広間
-  platform(0, 0, -10, 18, 22, 1.2, floorWood);
+  platform(0, 0, -10.6, 18, 23.2, 1.2, floorWood);
   const rug = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 20), fitMat(carpetMat, 3.6, 20, 3.6)); rug.rotation.x = -Math.PI / 2; rug.position.set(0, 0.01, -10); rug.receiveShadow = true; scene.add(rug);
   wallM(-9.6, -9, 1, -22); wallM(9, 9.6, 1, -22); wallM(-9, 9, 1, 1.6);
   // へやの さかいの かべは ひくく（カメラが 見えるように）
@@ -547,7 +550,7 @@ function buildMansion() {
   ], gate1, 'ガイコツだ！ たおせ！');
 
   // ろうか（よろいが ならぶ）
-  platform(0, 0, -28.5, 5.6, 13, 1.2, floorWood);
+  platform(0, 0, -29, 5.6, 14, 1.2, floorWood);
   const rug2 = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 13), fitMat(carpetMat, 2.4, 13, 2.4)); rug2.rotation.x = -Math.PI / 2; rug2.position.set(0, 0.01, -28.5); scene.add(rug2);
   wallM(-3.4, -2.8, -22, -35); wallM(2.8, 3.4, -22, -35);
   addPickup('axe', 1.9, 0, -25.5);
@@ -555,7 +558,7 @@ function buildMansion() {
   candelabra(-2.3, -27); candelabra(2.3, -31);
   painting(-2.75, 3.3, -29, Math.PI / 2, 200); painting(2.75, 3.3, -25, -Math.PI / 2, 120);
   // 画廊
-  platform(0, 0, -43, 16, 16, 1.2, floorWood);
+  platform(0, 0, -43.5, 16, 17.5, 1.2, floorWood);
   wallM(-8.6, -8, -35, -51); wallM(8, 8.6, -35, -51);
   wallM(-8, -2.8, -35, -35.6, 3.4); wallM(2.8, 8, -35, -35.6, 3.4);
   wallM(-8, -2.6, -51, -51.6, 3.4); wallM(2.6, 8, -51, -51.6, 3.4);
@@ -575,7 +578,7 @@ function buildMansion() {
   addCheckpoint(0, 0, -36.6, { sideX: 3.6, radius: 1.8 });
 
   // 中庭（ボス）
-  platform(0, 0, -66, 26, 28, 1.2, courtStone);
+  platform(0, 0, -66.25, 26, 28.5, 1.2, courtStone);
   invisibleBorder();
   for (const [x, z, h] of [[-11, -55, 5], [11, -55, 3.5], [-11, -66, 2.4], [11, -66, 5.5], [-11, -78, 4], [11, -78, 3]]) {
     const p = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.8, h, 10), statueStone); p.position.set(x, h / 2, z); p.castShadow = true; scene.add(p);
@@ -587,7 +590,7 @@ function buildMansion() {
   for (let i = 0; i < 400; i++) { const a = rand(0, Math.PI * 2), e = rand(0.15, 1.2), r = 150; pts.push(Math.cos(a) * Math.cos(e) * r, Math.sin(e) * r, Math.sin(a) * Math.cos(e) * r - 60); }
   starG.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
   scene.add(new THREE.Points(starG, new THREE.PointsMaterial({ color: 0xffffff, size: 0.6, fog: false })));
-  addPickup('bazooka', -8, 0, -56); addPickup('bazooka', 8, 0, -56);
+  addPickup('bazooka', -6, 0, -57); addPickup('bazooka', 6, 0, -57); addPickup('bazooka', -9, 0, -63); addPickup('bazooka', 9, 0, -63);
   // 石像を てらす かがり火
   for (const s of [-1, 1]) {
     const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.8, 0.45, 0.6, 12), MAT.iron); bowl.position.set(s * 6.2, 1.6, -71.5); scene.add(bowl);
@@ -615,6 +618,11 @@ function update(dt, t, playing) {
   updateBoss(playing ? dt : 0, t);
   // ボスの前では カメラを高く
   const inCourt = P.pos.z < -52;
+  // ボス戦：バズーカを もっていなければ、いつでも ひろい直せる
+  if (inCourt && boss.alive && boss.state !== 'sleep' && P.weapon !== 'bazooka') {
+    for (const p of pickups) if (p.kind === 'bazooka' && !p.active) { p.active = true; p.g.visible = true; }
+    bazHint -= dt; if (bazHint < 0) { bazHint = 6; showHint('バズーカを ひろって ひかる目を ねらえ！（かがり火の まえ）'); setTimeout(() => showHint(''), 3500); }
+  }
   cam.height = inCourt ? 5.2 : 5.6; cam.dist = inCourt ? 11.5 : 8.6; cam.lookUp = inCourt ? 5.6 : 1.1; cam.look = inCourt ? 4 : 2.2;
 }
 function onRespawn() {

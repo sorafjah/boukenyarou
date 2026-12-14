@@ -251,7 +251,7 @@ function updateBall(dt) {
 // ============ おたからの部屋と おいかけっこ ============
 const ROOM_Y = STEPS * STEP_H;   // 6
 let idol, door, doorSolid, chase = { on: false, done: false, z: 0, v: 0, y: 0, drop: 0 }, bigBall;
-const GAP = [-124.5, -127.5];
+const GAP = [-125, -127];
 const EXIT_Z = -150;
 function buildTreasure() {
   // 部屋
@@ -341,11 +341,14 @@ function buildCave() {
   torch(-4.9, 2.3, -2, -1); torch(4.9, 2.3, -8, 1);
   // B：がけ
   wallR(-5.6, -5, -10, -31); wallR(5, 5.6, -10, -31);
-  platform(0, 0, -12.6, 2.6, 2.6, 1.2, floorMat);
-  platform(-1.6, 0.5, -16.6, 2.2, 2.2, 1.2, floorMat);
-  crumble(1.5, 0.8, -20.6, 2.3, 2.3);
-  platform(0, 0.8, -24.6, 2.4, 2.4, 1.0, floorMat, { move: t => V(Math.sin(t * 1.2) * 2.2, 0, 0) });
-  crumble(0, 0.8, -28.6, 2.4, 2.4);
+  // つながった つり橋（おちない）
+  platform(0, 0, -20.5, 4.6, 21, 1.0, floorMat);
+  const plankM = new THREE.MeshStandardMaterial({ map: TEX.wood(), color: 0xb98a55, roughness: 0.9 });
+  for (let z = -10.5; z > -31; z -= 1.2) { const pl = new THREE.Mesh(new THREE.BoxGeometry(4.5, 0.08, 1.0), plankM); pl.position.set(0, 0.04, z); pl.receiveShadow = true; scene.add(pl); }
+  for (const s of [-1, 1]) {
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 21), plankM); rail.position.set(s * 2.3, 1.05, -20.5); scene.add(rail);
+    for (let z = -11; z > -31; z -= 4) { const post = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.1, 0.14), plankM); post.position.set(s * 2.3, 0.55, z); scene.add(post); }
+  }
   torch(-4.9, 3, -14, -1); torch(4.9, 3, -22, 1); torch(-4.9, 3, -28, -1);
   // C：スイッチの部屋
   platform(0, 0, -38.5, 10, 15, 12, floorMat);

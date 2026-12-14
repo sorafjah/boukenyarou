@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
-<title>ぺらぺらロボ プロトタイプ</title>
+<title>冒険野郎</title>
 <style>
 html,body{margin:0;height:100%;overflow:hidden;background:#1d1a17;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;font-family:"Hiragino Maru Gothic ProN","Hiragino Sans","Yu Gothic","Meiryo",sans-serif}
 #c{width:100%;height:100%;display:block;outline:none;touch-action:none}
@@ -24,12 +24,19 @@ html,body{margin:0;height:100%;overflow:hidden;background:#1d1a17;touch-action:n
 #bAtk{right:calc(108px + env(safe-area-inset-right));bottom:calc(100px + env(safe-area-inset-bottom));background:rgba(150,50,40,.78)}
 #bGrab{right:calc(22px + env(safe-area-inset-right));bottom:calc(34px + env(safe-area-inset-bottom))}
 #err{position:fixed;inset:0;display:none;align-items:center;justify-content:center;color:#fff;text-align:center;padding:24px}
+#timer{top:calc(10px + env(safe-area-inset-top));left:0;right:0;text-align:center;font-size:18px}
+.ov{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(20,14,8,.74);color:#fff;text-align:center;z-index:5}
+.ov .box{padding:24px 28px;max-width:min(540px,88vw)}
+.ov h1{font-size:clamp(40px,9vw,72px);margin:0 0 12px;color:#ffd24a;text-shadow:0 4px 0 #6b3b10;letter-spacing:.08em}
+.ov p{margin:8px 0;font-size:clamp(14px,2.6vw,18px);line-height:1.6}
+.ov button{margin-top:18px;font:800 20px/1 inherit;font-family:inherit;padding:14px 40px;border-radius:14px;border:3px solid #fff;background:#c0392b;color:#fff;cursor:pointer;box-shadow:0 4px 0 rgba(0,0,0,.4)}
 </style>
 </head>
 <body>
 <canvas id="c"></canvas>
 <div class="hud" id="hpbox">体力<div id="hpbar"><div id="hpfill"></div></div></div>
 <div class="hud" id="stat">ぺらぺら <span id="cnt">0</span></div>
+<div class="hud" id="timer">TIME 00:00.00</div>
 <div class="hud" id="msg"></div>
 <div class="hud" id="hint"></div>
 <div class="hud" id="keys">移動 WASD/矢印 ・ ジャンプ Space ・ こうげき J ・ つかむ/はなす K</div>
@@ -37,6 +44,12 @@ html,body{margin:0;height:100%;overflow:hidden;background:#1d1a17;touch-action:n
 <button class="btn" id="bJump" data-a="jump">ジャンプ</button>
 <button class="btn" id="bAtk" data-a="attack">こうげき</button>
 <button class="btn" id="bGrab" data-a="grab">つかむ</button>
+<div class="ov" id="title"><div class="box"><h1>冒険野郎</h1>
+<p>ロボの冒険家になって、通路の奥にあるお宝をめざせ！</p>
+<p>ガイコツを倒す → 浮島をわたる → 巨大な球は横によけろ</p>
+<p>ハンマーをうばえば、敵をぺらぺらにできる</p>
+<button id="startBtn">はじめる</button></div></div>
+<div class="ov" id="clear" style="display:none"><div class="box"><h1>クリア！</h1><p id="res"></p><button id="retry">もういちど</button></div></div>
 <div id="err">Babylon.js を読み込めませんでした。ネットワーク接続を確認してください。</div>
 
 <script src="https://cdn.babylonjs.com/babylon.js"></script>
@@ -48,7 +61,7 @@ const V3=BABYLON.Vector3,C3=BABYLON.Color3,TN=BABYLON.TransformNode;
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const lerp=(a,b,k)=>a+(b-a)*clamp(k,0,1);
 const turn=(a,b,k)=>{const d=((b-a+Math.PI)%(2*Math.PI)+2*Math.PI)%(2*Math.PI)-Math.PI;return a+d*clamp(k,0,1);};
-const ZMIN=-8,ZMAX=58,HW=3.4,AD=2.4,AW=3,ZA=[6,15,24,33,42,51];
+const ZMIN=-8,ZMAX=58,HW=3.4,AD=2.4,AW=3,ZA=[8,24],POND0=34,POND1=52;
 
 /* ---------- engine / scene ---------- */
 const canvas=$('#c');
@@ -114,8 +127,10 @@ const mkEnt=(h,o)=>Object.assign(h,{state:'normal',t:0,vel:new V3(),yv:0,phase:0
     for(let i=0;i<cuts.length;i+=2){
       const z0=cuts[i],z1=cuts[i+1],zm=(z0+z1)/2;
       wall(s*(HW+.5),z0,z1);
-      const st=cyl(.14,.6,.14);st.material=M('#5a3a1e');st.position.set(s*(HW-.1),3.2,zm-1.6);
-      const fl=sph(.42);fl.material=M('#ffb030');fl.material.emissiveColor=C3.FromHexString('#ff9a20');fl.position.set(s*(HW-.1),3.65,zm-1.6);
+      for(let z=Math.max(z0+2,-10);z<Math.min(z1-1,62);z+=8){
+        const st=cyl(.14,.6,.14);st.material=M('#5a3a1e');st.position.set(s*(HW-.1),3.2,z);
+        const fl=sph(.42);fl.material=M('#ffb030');fl.material.emissiveColor=C3.FromHexString('#ff9a20');fl.position.set(s*(HW-.1),3.65,z);
+      }
       if(i%4===2){ // 目が光る石像
         const sp=new TN('stat',scene);sp.position.set(s*(HW+.1),0,zm+1.2);
         part(box(.9,1.2,.9),sp,'#8a8a80',0,3.2,0);
@@ -125,6 +140,21 @@ const mkEnt=(h,o)=>Object.assign(h,{state:'normal',t:0,vel:new V3(),yv:0,phase:0
   });
 })();
 
+/* ---------- 池・浮島・お宝 ---------- */
+const water=box(13,.02,POND1-POND0);
+water.material=Object.assign(new BABYLON.StandardMaterial('w',scene),{diffuseColor:C3.FromHexString('#2aa6d8'),emissiveColor:C3.FromHexString('#1b6f9a'),specularColor:C3.Black(),alpha:.92});
+water.position.set(0,.01,(POND0+POND1)/2);
+const isl=[[37,0,1.3],[41.5,2,1.7],[46,4,1.1],[50.5,1,1.9]].map(([z,ph,sp])=>{
+  const m=cyl(2.8,.3,3.0);m.material=M('#9a8d78');m.position.set(0,-.09,z);m.renderOutline=true;m.outlineWidth=.03;m.outlineColor=C3.Black();
+  return {z,ph,sp,r:1.45,x:0,dx:0,m};
+});
+const islandAt=(x,z)=>isl.find(i=>Math.hypot(x-i.x,z-i.z)<i.r+.15)||null;
+const overWater=(x,z)=>z>POND0&&z<POND1&&!islandAt(x,z);
+const chest=new TN('chest',scene);chest.position.set(0,0,56);
+part(box(1.6,.9,1.0),chest,'#8a5a2b',0,.45,0);
+part(cyl(1.0,1.6),chest,'#a56b2f',0,.95,0).rotation.z=Math.PI/2;
+part(box(1.7,.16,1.1),chest,'#ffd24a',0,.62,0);
+const gem=sph(.5);gem.material=M('#ffd24a');gem.material.emissiveColor=C3.FromHexString('#ffb800');gem.parent=chest;gem.position.y=2.2;
 /* ---------- input ---------- */
 const keys={},act={jump:false,attack:false,grab:false},jv={x:0,y:0};
 const K=(...ks)=>ks.some(k=>keys[k])?1:0;
@@ -153,7 +183,7 @@ addEventListener('contextmenu',e=>e.preventDefault());
 addEventListener('resize',()=>engine.resize());
 
 /* ---------- messages / fx ---------- */
-let msgTimer=0,flatCount=0,shake=0;
+let msgTimer=0,flatCount=0,shake=0,started=false,cleared=false,tStart=0;
 function say(t,ms=1800){const m=$('#msg');m.textContent=t;m.style.opacity=1;clearTimeout(msgTimer);msgTimer=setTimeout(()=>{m.style.opacity=0;},ms);}
 function setHp(v){player.hp=clamp(v,0,100);$('#hpfill').style.width=player.hp+'%';}
 const fx=[];
@@ -220,12 +250,12 @@ function mkEnemy(x,z,type){
   e.stars.setEnabled(false);
   return e;
 }
-const e1=mkEnemy(0,22,'hammer'),e2=mkEnemy(-3,38,'sword');
+const e1=mkEnemy(0,18,'hammer'),e2=mkEnemy(-2,28,'sword');
 const enemies=[e1,e2];
 pickItem(mkItem('hammer'),e1);pickItem(mkItem('sword'),e2);
 
 function clampPos(e){
-  const p=e.root.position;p.z=clamp(p.z,ZMIN,ZMAX);
+  const p=e.root.position;p.z=clamp(p.z,ZMIN,ZMAX);if(e!==player)p.z=Math.min(p.z,POND0-.5);
   const sg_=Math.sign(p.x)||1,ax=Math.abs(p.x);
   if(ax>HW-.1){
     const a=ZA.find(a=>Math.abs(p.z-a)<AW/2-.2);
@@ -254,7 +284,7 @@ function updateFlat(e,dt){
     e.vel.scaleInPlace(1-dt*.8);
     e.vis.rotation.y+=dt*7;e.vis.rotation.z=Math.sin(e.t*9)*.6;
     clampPos(e);
-    if(r.position.y<=0&&e.yv<=0){r.position.y=.05;e.state='flat-rest';e.t=0;e.vis.rotation.set(-Math.PI/2,0,0);}
+    if(r.position.y<=0&&e.yv<=0){if(e===player&&overWater(r.position.x,r.position.z)){splash();return;}r.position.y=.05;e.state='flat-rest';e.t=0;e.vis.rotation.set(-Math.PI/2,0,0);}
   }else if(e.state==='flat-rest'){
     if(e.t>1.3){e.state='inflate';e.t=0;}
   }else if(e.state==='inflate'){
@@ -279,6 +309,16 @@ function doSmash(){
     if(e.state==='flat-fly'||e.state==='flat-rest'||e.state==='inflate')return;
     const q=e.root.position;if(Math.hypot(q.x-cx,q.z-cz)<2.4)flatten(e,p.x,p.z);
   });
+}
+function respawn(p,x,z){
+  p.state='normal';p.t=0;p.yv=0;p.vel.set(0,0,0);p.vis.scaling.set(1,1,1);p.vis.rotation.set(0,0,0);
+  p.root.position.set(x,0,z);p.atk=null;p.inv=1.5;p.armL.rotation.x=p.armR.rotation.x=0;
+}
+function splash(){
+  const p=player,q=p.root.position;puff(q.x,q.z,2.2);shake=Math.max(shake,.2);
+  setHp(p.hp-10);
+  if(p.hp<=0){respawn(p,0,2);setHp(100);say('ふっかつ！ もういちど！',1800);}
+  else{respawn(p,0,POND0-1.5);say('ぼちゃん！ 池に落ちた〜',1500);}
 }
 function doHit(dist,rad,dmg){
   const p=player.root.position,f=player.face,cx=p.x+Math.sin(f)*dist,cz=p.z+Math.cos(f)*dist;
@@ -314,11 +354,17 @@ function updatePlayer(dt){
   p.inv=Math.max(0,p.inv-dt);
   p.vis.setEnabled(p.inv<=0||p.state!=='normal'||Math.floor(tAll*20)%2===0);
   if(p.state!=='normal'){updateFlat(p,dt);return;}
+  if(cleared)return;
   let ix=jv.x+K('ArrowRight','KeyD')-K('ArrowLeft','KeyA'),iz=jv.y+K('ArrowUp','KeyW')-K('ArrowDown','KeyS');
   const len=Math.hypot(ix,iz),m=Math.min(1,len),sp=p.speed*(p.atk?.35:1);
   if(len>.08){ix/=len;iz/=len;r.position.x+=ix*m*sp*dt;r.position.z+=iz*m*sp*dt;p.face=turn(p.face,Math.atan2(ix,iz),dt*14);}
-  if(act.jump&&r.position.y<=.001)p.yv=9;
-  p.yv-=24*dt;r.position.y+=p.yv*dt;if(r.position.y<0){r.position.y=0;p.yv=0;}
+  if(act.jump&&r.position.y<=.001&&r.position.y>=-.05)p.yv=9;
+  const on0=islandAt(r.position.x,r.position.z);
+  if(on0&&r.position.y<=.001&&r.position.y>=-.001)r.position.x+=on0.dx;
+  p.yv-=24*dt;const ny=r.position.y+p.yv*dt;
+  if(ny<0&&p.yv<=0&&r.position.y>=-.001&&!overWater(r.position.x,r.position.z)){r.position.y=0;p.yv=0;}
+  else r.position.y=ny;
+  if(r.position.y<-1.4){splash();return;}
   clampPos(p);
   const wk=p.weapon?p.weapon.kind:null;
   if(act.attack&&!p.atk)p.atk={t:0,hit:false,type:wk||'punch'};
@@ -448,14 +494,26 @@ function updateCam(dt){
   cam.setTarget(new V3(t.x*.9,1.5+t.y*.3,t.z+4));
 }
 let tAll=0;
+function fmt(t){const m=Math.floor(t/60),s=t%60;return String(m).padStart(2,'0')+':'+s.toFixed(2).padStart(5,'0');}
+function win(){
+  cleared=true;$('#hint').textContent='';
+  $('#res').textContent='タイム '+fmt(tAll-tStart)+'　ぺらぺら '+flatCount+'回';
+  $('#clear').style.display='flex';
+}
 scene.onBeforeRenderObservable.add(()=>{
   const dt=Math.min(engine.getDeltaTime()/1000,.05);tAll+=dt;
+  isl.forEach(i=>{const nx=Math.sin(tAll*i.sp+i.ph)*1.7;i.dx=nx-i.x;i.x=nx;i.m.position.x=nx;});
+  gem.position.y=2.2+Math.sin(tAll*3)*.2;gem.rotation.y+=dt*2;
+  if(!started){updateCam(dt);act.jump=act.attack=act.grab=false;return;}
+  if(!cleared)$('#timer').textContent='TIME '+fmt(tAll-tStart);
   updatePlayer(dt);enemies.forEach(e=>updateEnemy(e,dt));updateBoulder(dt);updateFx(dt);updateCam(dt);
+  if(!cleared&&player.state==='normal'&&Math.hypot(player.root.position.x-chest.position.x,player.root.position.z-chest.position.z)<2.2)win();
   items.forEach(it=>{if(it.mark.isEnabled()){const h=it.root.position;it.mark.position.set(h.x,1.8+Math.sin(tAll*4)*.2,h.z);}});
   act.jump=act.attack=act.grab=false;
 });
 engine.runRenderLoop(()=>scene.render());
-say('ハンマーを持ったガイコツをなぐって、ハンマーをうばえ！',3500);
+$('#startBtn').addEventListener('click',()=>{started=true;tStart=tAll;$('#title').style.display='none';say('ガイコツをたおして、奥のお宝をめざせ！',3200);});
+$('#retry').addEventListener('click',()=>location.reload());
 })();
 </script>
 </body>

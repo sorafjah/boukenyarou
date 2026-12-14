@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#2b1d12">
+<title>冒険野郎 チャレンジ</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🤠</text></svg>">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/biz-udpgothic@5/japanese-700.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/biz-udpgothic@5/latin-700.css">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js" } }
+</script>
+</head>
+<body>
+<canvas id="game"></canvas>
+
+<div id="hud" class="hidden">
+  <div id="hp"><div id="hpLabel">たいりょく</div><div id="hpBar"><div id="hpFill"></div></div></div>
+  <div id="weapon"><span id="weaponIcon">✊</span><span id="weaponName">すで</span><span id="ammo"></span></div>
+  <div id="boss" class="hidden"><div id="bossName"></div><div id="bossBar"><div id="bossFill"></div></div></div>
+  <div id="msg"></div>
+  <div id="hint"></div>
+</div>
+
+<div id="tapZone" class="hidden"></div>
+<div id="touch" class="hidden">
+  <div id="stickZone"><div id="stickBase"><div id="stickKnob"></div></div></div>
+  <button id="btnGrab" class="abtn" aria-label="つかむ">つかむ</button>
+  <button id="btnAtk" class="abtn" aria-label="こうげき">こうげき</button>
+  <button id="btnJump" class="abtn" aria-label="ジャンプ">ジャンプ</button>
+</div>
+
+<div id="ready" class="screen">
+  <div class="titleBox">
+    <p class="stageTag">ステージ 1</p>
+    <h2 id="readyName"></h2>
+    <div id="readyHow"></div>
+    <button id="btnStart" class="big">スタート</button>
+    <button id="btnMenu2" class="mid">ステージえらび</button>
+  </div>
+</div>
+
+<div id="cont" class="screen hidden">
+  <div class="titleBox">
+    <h2>たいりょくが なくなった！</h2>
+    <div id="contCount">10</div>
+    <button id="btnCont" class="big">つづける</button>
+    <button id="btnQuit" class="mid">やめる</button>
+  </div>
+</div>
+
+<div id="clear" class="screen hidden">
+  <div class="titleBox">
+    <h2 id="clearTitle">ステージ クリア！</h2>
+    <p id="clearTime"></p>
+    <button id="btnNext" class="big">つぎの ステージへ</button>
+    <div class="btnRow"><button id="btnAgain" class="mid">もういちど</button><button id="btnMenu" class="mid">ステージえらび</button></div>
+  </div>
+</div>
+
+<div id="rotate"><div>📱↻<br>よこむきに してね</div></div>
+
+<script type="module" src="js/challenge.js"></script>
+</body>
+</html>

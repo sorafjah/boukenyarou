@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#2b1d12">
+<title>冒険野郎</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🤠</text></svg>">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/biz-udpgothic@5/japanese-700.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/biz-udpgothic@5/latin-700.css">
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; -webkit-user-select: none; user-select: none; }
+html, body { height: 100%; }
+body { font-family: "BIZ UDPGothic", sans-serif; font-weight: 700; color: #fff; overflow: hidden; touch-action: manipulation;
+  background: linear-gradient(#f6b26b 0%, #f08a4b 45%, #b5532a 70%, #6b3216 100%); }
+.sky { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
+.sunball { position: absolute; width: 34vmin; height: 34vmin; border-radius: 50%; background: #ffe08a; left: 50%; top: 40%; transform: translate(-50%, -50%); box-shadow: 0 0 80px #ffd36b; }
+.mesa { position: absolute; bottom: 0; background: #7a3a1c; }
+.wrap { position: relative; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2.2vh; padding: max(12px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
+h1 { font-size: clamp(44px, 10vh, 96px); color: #ffcf3f; text-shadow: 0 5px 0 #7a3b0a, 0 10px 18px rgba(0,0,0,.6); letter-spacing: .08em; line-height: 1.1; }
+h1 rt { font-size: 20%; color: #fff; letter-spacing: .3em; text-shadow: 0 1px 2px #000; }
+.cards { display: flex; gap: clamp(10px, 2vw, 22px); width: 100%; max-width: 1100px; justify-content: center; }
+.card { flex: 1 1 0; min-width: 0; max-width: 330px; background: #fff7e6; color: #3a2210; border: 5px solid #3a2210; border-radius: 22px; padding: 10px 10px 12px; text-align: center; text-decoration: none; box-shadow: 0 7px 0 #3a2210; position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.card:active { transform: translateY(5px); box-shadow: 0 2px 0 #3a2210; }
+.card svg { width: 100%; height: auto; max-height: 30vh; border-radius: 14px; display: block; }
+.num { font-size: clamp(13px, 2.2vh, 17px); opacity: .75; }
+.name { font-size: clamp(22px, 5vh, 34px); line-height: 1.1; }
+.what { font-size: clamp(12px, 2.2vh, 16px); line-height: 1.4; opacity: .85; }
+.star { position: absolute; top: -14px; right: -10px; width: 46px; height: 46px; border-radius: 50%; background: #ffcf3f; border: 4px solid #3a2210; display: none; align-items: center; justify-content: center; font-size: 24px; color: #7a3b0a; }
+.card.done .star { display: flex; }
+.next { position: absolute; top: -16px; left: 50%; transform: translateX(-50%); background: #e0482b; color: #fff; border: 3px solid #fff; border-radius: 12px; padding: 2px 12px; font-size: 15px; white-space: nowrap; display: none; animation: bob 1s ease-in-out infinite alternate; }
+.card.isNext .next { display: block; }
+@keyframes bob { to { transform: translate(-50%, -5px); } }
+.best { font-size: 13px; opacity: .75; min-height: 1em; }
+.foot { font-size: 13px; text-shadow: 0 1px 2px #000; opacity: .9; text-align: center; }
+@media (prefers-reduced-motion: reduce) { .next { animation: none; } }
+@media (max-height: 430px) { .what { display: none; } .card svg { max-height: 34vh; } }
+</style>
+</head>
+<body>
+<div class="sky">
+  <div class="sunball"></div>
+  <div class="mesa" style="left:-4%;width:26%;height:24%;border-radius:10px 40px 0 0"></div>
+  <div class="mesa" style="left:22%;width:12%;height:15%;border-radius:20px 20px 0 0;background:#8a4522"></div>
+  <div class="mesa" style="right:-3%;width:30%;height:28%;border-radius:40px 12px 0 0"></div>
+  <div class="mesa" style="right:30%;width:14%;height:12%;border-radius:20px 30px 0 0;background:#8a4522"></div>
+</div>
+<div class="wrap">
+  <h1><ruby>冒険<rt>ぼうけん</rt></ruby><ruby>野郎<rt>やろう</rt></ruby></h1>
+  <div class="cards">
+    <a class="card" id="c-challenge" href="challenge.html">
+      <span class="next">つぎは ここ！</span><span class="star">★</span>
+      <svg viewBox="0 0 200 120" aria-hidden="true">
+        <rect width="200" height="120" fill="#8fd3ff"/><rect y="78" width="200" height="42" fill="#2b8fb8"/>
+        <rect x="20" y="70" width="34" height="10" rx="3" fill="#6fae3f"/><rect x="20" y="80" width="34" height="8" fill="#8a5a3a"/>
+        <rect x="84" y="62" width="34" height="10" rx="3" fill="#6fae3f"/><rect x="84" y="72" width="34" height="8" fill="#8a5a3a"/>
+        <rect x="148" y="70" width="34" height="10" rx="3" fill="#6fae3f"/><rect x="148" y="80" width="34" height="8" fill="#8a5a3a"/>
+        <path d="M44 62 Q70 20 96 52" stroke="#fff" stroke-width="3" stroke-dasharray="5 5" fill="none"/>
+        <circle cx="140" cy="22" r="10" fill="#e0482b"/><rect x="133" y="30" width="14" height="6" fill="#999"/>
+        <g transform="translate(36 40)"><rect x="-7" y="6" width="14" height="14" fill="#b9c3cd"/><rect x="-6" y="-6" width="12" height="11" fill="#b9c3cd"/><ellipse cx="0" cy="-7" rx="12" ry="3" fill="#b07a3e"/><rect x="-6" y="-14" width="12" height="8" rx="3" fill="#b07a3e"/><rect x="-6" y="20" width="5" height="10" fill="#2f5fa8"/><rect x="1" y="20" width="5" height="10" fill="#2f5fa8"/></g>
+      </svg>
+      <span class="num">ステージ 1</span><span class="name">チャレンジ</span>
+      <span class="what">タップと スワイプで<br>アスレチックを こえろ</span><span class="best" id="b-challenge"></span>
+    </a>
+    <a class="card" id="c-tanken" href="tanken.html">
+      <span class="next">つぎは ここ！</span><span class="star">★</span>
+      <svg viewBox="0 0 200 120" aria-hidden="true">
+        <rect width="200" height="120" fill="#1a120c"/><path d="M0 120 L0 40 Q40 10 100 18 Q160 10 200 40 L200 120 Z" fill="#3a2a1e"/>
+        <path d="M20 120 L40 50 Q100 30 160 50 L180 120 Z" fill="#241911"/>
+        <circle cx="100" cy="60" r="26" fill="#8d8378"/><circle cx="92" cy="52" r="6" fill="#a59b90"/>
+        <path d="M70 90 L130 90 L150 120 L50 120 Z" fill="#5e4c3c"/>
+        <circle cx="30" cy="40" r="5" fill="#ffb347"/><circle cx="170" cy="40" r="5" fill="#ffb347"/>
+        <rect x="94" y="96" width="12" height="14" fill="#f2c14e"/><circle cx="100" cy="94" r="5" fill="#f2c14e"/>
+      </svg>
+      <span class="num">ステージ 2</span><span class="name">たんけん</span>
+      <span class="what">くらい どうくつで<br>おたからを さがせ</span><span class="best" id="b-tanken"></span>
+    </a>
+    <a class="card" id="c-tatakai" href="tatakai.html">
+      <span class="next">つぎは ここ！</span><span class="star">★</span>
+      <svg viewBox="0 0 200 120" aria-hidden="true">
+        <rect width="200" height="120" fill="#2a1f3d"/><circle cx="165" cy="22" r="12" fill="#f4f1d0"/>
+        <rect x="30" y="30" width="140" height="90" fill="#4a3b5c"/><path d="M24 32 L100 4 L176 32 Z" fill="#3a2d4a"/>
+        <rect x="45" y="45" width="18" height="26" fill="#ffd36b"/><rect x="137" y="45" width="18" height="26" fill="#ffd36b"/>
+        <rect x="84" y="64" width="32" height="56" rx="14" fill="#1a1222"/>
+        <g fill="#f1ead6"><circle cx="70" cy="92" r="6"/><rect x="67" y="98" width="6" height="16"/></g>
+        <g><rect x="122" y="84" width="16" height="30" fill="#aab4c0"/><rect x="123" y="76" width="14" height="10" fill="#aab4c0"/><rect x="112" y="88" width="10" height="18" fill="#6c7682"/></g>
+        <circle cx="96" cy="50" r="3" fill="#ff4a2a"/><circle cx="104" cy="50" r="3" fill="#ff4a2a"/>
+      </svg>
+      <span class="num">ステージ 3</span><span class="name">たたかい</span>
+      <span class="what">ようかんで ガイコツや<br>よろいと たたかえ</span><span class="best" id="b-tatakai"></span>
+    </a>
+  </div>
+  <p class="foot">スマホは よこむきで あそんでね　／　キーボード：やじるし・スペース・J・K</p>
+</div>
+<script>
+{
+  let s = { cleared: {}, best: {} };
+  try { s = JSON.parse(localStorage.getItem('boukenyarou-opus')) || s; } catch (e) {}
+  const ids = ['challenge', 'tanken', 'tatakai'];
+  let nextSet = false;
+  for (const id of ids) {
+    const c = document.getElementById('c-' + id);
+    if (s.cleared && s.cleared[id]) {
+      c.classList.add('done');
+      const t = s.best && s.best[id];
+      if (t) document.getElementById('b-' + id).textContent = `ベスト ${Math.floor(t / 60)}ふん${t % 60}びょう`;
+    } else if (!nextSet) { c.classList.add('isNext'); nextSet = true; }
+  }
+}
+</script>
+</body>
+</html>

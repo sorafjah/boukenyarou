@@ -1,0 +1,67 @@
+// 効果音（WebAudioで合成。音ファイルなし）
+let ctx = null;
+export function initAudio() {
+  if (!ctx) { try { ctx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { ctx = null; } }
+  if (ctx && ctx.state === 'suspended') ctx.resume();
+}
+function tone(freq, dur, type = 'square', vol = 0.15, slide = 0, delay = 0) {
+  if (!ctx) return;
+  const t = ctx.currentTime + delay;
+  const o = ctx.createOscillator(), g = ctx.createGain();
+  o.type = type; o.frequency.setValueAtTime(freq, t);
+  if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(30, freq + slide), t + dur);
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  o.connect(g).connect(ctx.destination); o.start(t); o.stop(t + dur + 0.02);
+}
+function noise(dur, vol = 0.2, lp = 1200, delay = 0) {
+  if (!ctx) return;
+  const t = ctx.currentTime + delay;
+  const len = Math.floor(ctx.sampleRate * dur);
+  const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+  const d = buf.getChannelData(0);
+  for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len);
+  const s = ctx.createBufferSource(); s.buffer = buf;
+  const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = lp;
+  const g = ctx.createGain(); g.gain.value = vol;
+  s.connect(f).connect(g).connect(ctx.destination); s.start(t);
+}
+export const sfx = {
+  jump() { tone(320, 0.15, 'square', 0.08, 400); },
+  land() { noise(0.06, 0.08, 500); },
+  punch() { noise(0.08, 0.15, 2000); },
+  swing() { noise(0.12, 0.12, 3500); tone(700, 0.1, 'sawtooth', 0.04, -400); },
+  hit() { tone(180, 0.12, 'square', 0.12, -100); noise(0.1, 0.15, 1500); },
+  hurt() { tone(400, 0.25, 'sawtooth', 0.12, -300); },
+  bones() { for (let i = 0; i < 6; i++) tone(600 + Math.random() * 900, 0.05, 'square', 0.06, 0, i * 0.04); },
+  rebuild() { for (let i = 0; i < 5; i++) tone(300 + i * 120, 0.06, 'square', 0.05, 0, i * 0.06); },
+  pick() { tone(660, 0.08, 'square', 0.1); tone(990, 0.12, 'square', 0.1, 0, 0.08); },
+  grab() { tone(260, 0.08, 'triangle', 0.15, 120); },
+  throw() { noise(0.15, 0.12, 2500); },
+  crate() { noise(0.25, 0.25, 900); },
+  boom() { noise(0.6, 0.45, 600); tone(90, 0.5, 'sine', 0.3, -50); },
+  shoot() { noise(0.2, 0.2, 1800); tone(200, 0.2, 'sawtooth', 0.1, -120); },
+  splash() { noise(0.5, 0.3, 1800); },
+  flat() { tone(900, 0.06, 'square', 0.15, -700); noise(0.15, 0.3, 700); },
+  flutter() { for (let i = 0; i < 4; i++) tone(1200 - i * 150, 0.08, 'sine', 0.05, -200, i * 0.18); },
+  pop() { tone(200, 0.12, 'sine', 0.2, 900); },
+  slam() { noise(0.35, 0.4, 400); tone(70, 0.3, 'sine', 0.3, -30); },
+  rumble() { noise(1.2, 0.25, 220); },
+  check() { tone(523, 0.1, 'square', 0.08); tone(784, 0.15, 'square', 0.08, 0, 0.1); },
+  buzzer() { tone(220, 0.8, 'sawtooth', 0.18); tone(223, 0.8, 'square', 0.1); },
+  cheer() { noise(1.6, 0.12, 3000); for (let i = 0; i < 8; i++) tone(500 + Math.random() * 500, 0.1, 'triangle', 0.04, 0, Math.random() * 1.2); },
+  grabRope() { tone(300, 0.1, 'triangle', 0.15, 200); },
+  whoosh() { noise(0.3, 0.15, 2500); },
+  slide() { noise(0.25, 0.08, 900); },
+  step() { tone(500, 0.05, 'triangle', 0.08, 200); },
+  clank() { tone(1400, 0.15, 'square', 0.1, -300); tone(1900, 0.2, 'triangle', 0.08, -500); },
+  spike() { tone(900, 0.08, 'sawtooth', 0.1, 600); noise(0.08, 0.15, 4000); },
+  crumble() { noise(0.5, 0.25, 500); },
+  gate() { noise(1.2, 0.25, 300); tone(60, 1.0, 'sine', 0.2, 20); },
+  idol() { [784, 988, 1175, 1568].forEach((f, i) => tone(f, 0.25, 'triangle', 0.1, 0, i * 0.09)); },
+  bat() { for (let i = 0; i < 3; i++) tone(2400 + i * 300, 0.05, 'square', 0.04, -800, i * 0.06); },
+  beamCharge() { tone(200, 1.1, 'sawtooth', 0.08, 900); },
+  beam() { noise(0.9, 0.2, 2500); tone(150, 0.9, 'sawtooth', 0.12, 50); },
+  stomp() { noise(0.5, 0.5, 300); tone(50, 0.5, 'sine', 0.35, -20); },
+  bossHit() { tone(120, 0.3, 'square', 0.18, -60); noise(0.3, 0.3, 1200); },
+  win() { [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.2, 'square', 0.1, 0, i * 0.13)); },
+};

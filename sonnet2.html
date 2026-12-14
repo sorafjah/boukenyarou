@@ -131,11 +131,6 @@ const mkEnt=(h,o)=>Object.assign(h,{state:'normal',t:0,vel:new V3(),yv:0,phase:0
         const st=cyl(.14,.6,.14);st.material=M('#5a3a1e');st.position.set(s*(HW-.1),3.2,z);
         const fl=sph(.42);fl.material=M('#ffb030');fl.material.emissiveColor=C3.FromHexString('#ff9a20');fl.position.set(s*(HW-.1),3.65,z);
       }
-      if(i%4===2){ // 目が光る石像
-        const sp=new TN('stat',scene);sp.position.set(s*(HW+.1),0,zm+1.2);
-        part(box(.9,1.2,.9),sp,'#8a8a80',0,3.2,0);
-        part(sph(.22),sp,'#37e8ff',-s*.46,3.3,-.22,false);part(sph(.22),sp,'#37e8ff',-s*.46,3.3,.22,false);
-      }
     }
   });
 })();
@@ -155,6 +150,31 @@ part(box(1.6,.9,1.0),chest,'#8a5a2b',0,.45,0);
 part(cyl(1.0,1.6),chest,'#a56b2f',0,.95,0).rotation.z=Math.PI/2;
 part(box(1.7,.16,1.1),chest,'#ffd24a',0,.62,0);
 const gem=sph(.5);gem.material=M('#ffd24a');gem.material.emissiveColor=C3.FromHexString('#ffb800');gem.parent=chest;gem.position.y=2.2;
+/* ---------- 石像（目から弾が出る） ---------- */
+const shooters=[[-1,14,0],[1,18,1.7],[-1,30,.8]].map(([s,z,ph])=>{
+  const sp=new TN('stat',scene);sp.position.set(s*(HW+.1),0,z);
+  part(box(.9,1.2,.9),sp,'#8a8a80',0,.9,0);
+  const eyes=[-.22,.22].map(dz=>part(sph(.22),sp,'#37e8ff',-s*.46,1.0,dz,false));
+  return {s,z,eyes,cd:2.5+ph*2};
+});
+const orbs=[];
+function updateShooters(dt){
+  shooters.forEach(o=>{
+    o.cd-=dt;
+    o.eyes.forEach(e=>e.scaling.setAll(o.cd<.7?1.6:1));
+    if(o.cd<=0){
+      o.cd=4.5;
+      const m=sph(.7);m.material=M('#37e8ff');m.position.set(o.s*(HW-.3),.6,o.z);orbs.push({m,vx:-o.s*7});
+    }
+  });
+  for(let i=orbs.length-1;i>=0;i--){
+    const b=orbs[i],p=b.m.position;p.x+=b.vx*dt;
+    const q=player.root.position;
+    let gone=Math.abs(p.x)>HW;
+    if(!gone&&player.state==='normal'&&Math.hypot(q.x-p.x,q.z-p.z)<.9&&q.y<.8){hitPlayer(10,p.x,p.z,false);puff(p.x,p.z,1);gone=true;}
+    if(gone){b.m.dispose();orbs.splice(i,1);}
+  }
+}
 /* ---------- input ---------- */
 const keys={},act={jump:false,attack:false,grab:false},jv={x:0,y:0};
 const K=(...ks)=>ks.some(k=>keys[k])?1:0;
@@ -470,16 +490,19 @@ const bs={active:false,t:7,z:0,v:0};
 function updateBoulder(dt){
   if(!bs.active){
     bs.t-=dt;
-    if(bs.t<=0){bs.active=true;bs.z=80;bs.v=9;boulder.setEnabled(true);boulder.position.set(0,3.2,bs.z);say('ゴゴゴ…！ 巨大な球がくる！ 横によけろ！',2800);}
+    if(bs.t<=0){
+      if(player.root.position.z>POND0-5){bs.t=1;return;}
+      bs.active=true;bs.z=POND0;bs.v=9;bs.warm=1.4;boulder.setEnabled(true);boulder.scaling.setAll(.01);boulder.position.set(0,3.2,bs.z);say('ゴゴゴ…！ 巨大な球がくる！ 横によけろ！',2800);}
     return;
   }
+  if(bs.warm>0){bs.warm-=dt;boulder.scaling.setAll(Math.min(1,1.01-bs.warm/1.4));shake=Math.max(shake,.1);return;}
   bs.v=Math.min(bs.v+dt*1.2,14);bs.z-=bs.v*dt;
   boulder.position.z=bs.z;boulder.rotation.x-=bs.v/3.2*dt;
-  if(bs.z<ZMAX+6)shake=Math.max(shake,.12);
+  if(Math.abs(bs.z-player.root.position.z)<14)shake=Math.max(shake,.12);
   const hit=e=>{
     if(e.state==='flat-fly'||e.state==='flat-rest'||e.state==='inflate')return;
     const q=e.root.position;
-    if(Math.abs(q.z-bs.z)<3.3&&Math.abs(q.x)<HW+.1&&q.y<2.2){if(e===player)hitPlayer(30,0,bs.z,true);else{flatten(e,0,bs.z);e.vel.z-=3;}}
+    if(Math.abs(q.z-bs.z)<3.3&&q.z-bs.z<1&&Math.abs(q.x)<HW+.1&&q.y<2.2){if(e===player)hitPlayer(30,0,bs.z,true);else{flatten(e,0,bs.z);e.vel.z-=3;}}
   };
   hit(player);enemies.forEach(hit);
   if(bs.z<-30){bs.active=false;bs.t=8;boulder.setEnabled(false);}
@@ -506,7 +529,7 @@ scene.onBeforeRenderObservable.add(()=>{
   gem.position.y=2.2+Math.sin(tAll*3)*.2;gem.rotation.y+=dt*2;
   if(!started){updateCam(dt);act.jump=act.attack=act.grab=false;return;}
   if(!cleared)$('#timer').textContent='TIME '+fmt(tAll-tStart);
-  updatePlayer(dt);enemies.forEach(e=>updateEnemy(e,dt));updateBoulder(dt);updateFx(dt);updateCam(dt);
+  updatePlayer(dt);enemies.forEach(e=>updateEnemy(e,dt));updateBoulder(dt);updateShooters(dt);updateFx(dt);updateCam(dt);
   if(!cleared&&player.state==='normal'&&Math.hypot(player.root.position.x-chest.position.x,player.root.position.z-chest.position.z)<2.2)win();
   items.forEach(it=>{if(it.mark.isEnabled()){const h=it.root.position;it.mark.position.set(h.x,1.8+Math.sin(tAll*4)*.2,h.z);}});
   act.jump=act.attack=act.grab=false;

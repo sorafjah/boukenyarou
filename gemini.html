@@ -1,0 +1,1776 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>ウエスタンロボの大冒険 3D</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <style>
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #0f172a;
+      font-family: 'Hiragino Kaku Gothic ProN', 'Yu Gothic', 'Meiryo', sans-serif;
+      touch-action: none;
+    }
+    #game-canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+    }
+    /* ゲーム風ボタンの立体スタイル */
+    .game-btn {
+      background: radial-gradient(circle at 30% 30%, rgba(71, 85, 105, 0.92), rgba(15, 23, 42, 0.92));
+      border: 2.5px solid rgba(226, 232, 240, 0.65);
+      box-shadow: 0 5px 14px rgba(0, 0, 0, 0.55), inset 0 2px 4px rgba(255, 255, 255, 0.25);
+      transition: transform 0.08s ease, border-color 0.1s ease, background 0.1s ease;
+    }
+    .game-btn:active, .game-btn.pressed {
+      transform: scale(0.91);
+      border-color: #fbbf24;
+      background: radial-gradient(circle at 30% 30%, rgba(217, 119, 6, 0.9), rgba(120, 53, 15, 0.95));
+    }
+    .weapon-slot {
+      background: rgba(15, 23, 42, 0.82);
+      border: 2px solid rgba(148, 163, 184, 0.5);
+      transition: all 0.15s ease;
+    }
+    .weapon-slot.active {
+      border-color: #fbbf24;
+      box-shadow: 0 0 14px rgba(251, 191, 36, 0.75);
+      background: rgba(120, 53, 15, 0.75);
+      transform: scale(1.06);
+    }
+    /* スワイプガイド矢印アニメ */
+    @keyframes swipeUpAnim {
+      0% { transform: translateY(24px); opacity: 0.2; }
+      50% { opacity: 1; }
+      100% { transform: translateY(-28px); opacity: 0; }
+    }
+    .animate-swipe-up {
+      animation: swipeUpAnim 0.85s infinite ease-out;
+    }
+    /* タイミングリングのパルス */
+    @keyframes pulseGlow {
+      0%, 100% { box-shadow: 0 0 12px rgba(56, 189, 248, 0.7); }
+      50% { box-shadow: 0 0 26px rgba(56, 189, 248, 1); }
+    }
+    .timing-ring-box {
+      animation: pulseGlow 1.2s infinite ease-in-out;
+    }
+  </style>
+</head>
+<body>
+  <!-- 3D描画キャンバス -->
+  <canvas id="game-canvas"></canvas>
+
+  <!-- ゲームHUD（プレイ中に表示） -->
+  <div id="hud" class="fixed inset-0 pointer-events-none hidden z-10">
+    <!-- 左上: ロボ顔アイコン・HPバー・武器スロット -->
+    <div class="absolute top-2.5 left-2.5 sm:top-4 sm:left-4 flex flex-col gap-2 pointer-events-auto">
+      <div class="flex items-center gap-2 bg-slate-900/80 border-2 border-slate-500/70 rounded-xl px-2.5 py-1.5 shadow-lg backdrop-blur-sm">
+        <!-- ロボ顔SVGアイコン -->
+        <div class="w-10 h-10 sm:w-12 sm:h-12 rounded-lg bg-slate-800 border border-amber-400/60 flex items-center justify-center shrink-0">
+          <svg viewBox="0 0 64 64" class="w-9 h-9 sm:w-11 sm:h-11">
+            <!-- テンガロンハット -->
+            <ellipse cx="32" cy="20" rx="26" ry="6" fill="#8B4513" stroke="#3E1F08" stroke-width="2"/>
+            <path d="M18 19 C18 8, 26 6, 32 9 C38 6, 46 8, 46 19 Z" fill="#A0522D" stroke="#3E1F08" stroke-width="2"/>
+            <rect x="19" y="15" width="26" height="3.5" fill="#F59E0B"/>
+            <!-- ロボ頭 -->
+            <rect x="18" y="22" width="28" height="24" rx="6" fill="#CBD5E1" stroke="#475569" stroke-width="2.5"/>
+            <rect x="22" y="27" width="20" height="9" rx="3" fill="#0F172A"/>
+            <circle cx="27" cy="31.5" r="3" fill="#38BDF8"/>
+            <circle cx="37" cy="31.5" r="3" fill="#38BDF8"/>
+            <rect x="26" y="40" width="12" height="2.5" rx="1" fill="#475569"/>
+          </svg>
+        </div>
+        <!-- HPバー -->
+        <div class="flex flex-col gap-1 min-w-[100px] sm:min-w-[136px]">
+          <div class="flex justify-between text-[11px] sm:text-xs font-bold text-slate-200">
+            <span>ウエスタンロボ</span>
+            <span id="hp-text">100/100</span>
+          </div>
+          <div class="w-full h-3.5 bg-slate-800 rounded-full overflow-hidden border border-slate-600">
+            <div id="hp-bar" class="h-full bg-gradient-to-r from-red-500 via-amber-400 to-emerald-400 transition-all duration-200" style="width: 100%;"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 武器スロット（バズーカ・斧・剣） -->
+      <div class="flex items-center gap-1.5 sm:gap-2">
+        <button id="slot-bazooka" data-weapon="bazooka" class="weapon-slot rounded-xl px-2 py-1.5 flex flex-col items-center min-w-[54px] sm:min-w-[62px] text-white">
+          <svg viewBox="0 0 36 36" class="w-6 h-6 sm:w-7 sm:h-7">
+            <rect x="5" y="13" width="24" height="8" rx="2" fill="#475569" stroke="#CBD5E1" stroke-width="1.5"/>
+            <rect x="25" y="11" width="6" height="12" rx="1.5" fill="#F97316"/>
+            <rect x="11" y="21" width="4" height="7" rx="1" fill="#334155"/>
+          </svg>
+          <span class="text-[10px] font-bold leading-tight">バズーカ</span>
+          <span id="bazooka-ammo" class="text-[9px] text-amber-300 font-bold">残5</span>
+        </button>
+
+        <button id="slot-axe" data-weapon="axe" class="weapon-slot rounded-xl px-2 py-1.5 flex flex-col items-center min-w-[54px] sm:min-w-[62px] text-white">
+          <svg viewBox="0 0 36 36" class="w-6 h-6 sm:w-7 sm:h-7">
+            <line x1="9" y1="29" x2="25" y2="9" stroke="#B45309" stroke-width="4" stroke-linecap="round"/>
+            <path d="M19 8 C26 6, 31 12, 27 19 C23 17, 20 14, 19 8 Z" fill="#E2E8F0" stroke="#64748B" stroke-width="1.5"/>
+          </svg>
+          <span class="text-[10px] font-bold leading-tight">斧</span>
+          <span class="text-[9px] text-slate-300">重撃</span>
+        </button>
+
+        <button id="slot-sword" data-weapon="sword" class="weapon-slot active rounded-xl px-2 py-1.5 flex flex-col items-center min-w-[54px] sm:min-w-[62px] text-white">
+          <svg viewBox="0 0 36 36" class="w-6 h-6 sm:w-7 sm:h-7">
+            <path d="M9 27 L27 7 L29 9 L11 29 Z" fill="#E2E8F0" stroke="#94A3B8" stroke-width="1"/>
+            <line x1="11" y1="21" x2="17" y2="27" stroke="#F59E0B" stroke-width="3" stroke-linecap="round"/>
+            <line x1="7" y1="29" x2="13" y2="23" stroke="#78350F" stroke-width="3" stroke-linecap="round"/>
+          </svg>
+          <span class="text-[10px] font-bold leading-tight">剣</span>
+          <span class="text-[9px] text-sky-300">速攻</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- 上部中央: タイム・エリア名・ミッション -->
+    <div class="absolute top-2.5 left-1/2 -translate-x-1/2 flex flex-col items-center gap-1 max-w-[46vw] sm:max-w-md">
+      <div class="bg-slate-900/85 border-2 border-slate-500/80 rounded-xl px-3.5 py-1 shadow-lg backdrop-blur-sm">
+        <span class="text-slate-300 text-xs sm:text-sm font-bold mr-1">タイム:</span>
+        <span id="timer-display" class="text-amber-300 font-mono text-sm sm:text-lg font-extrabold tracking-wider">00:00.00</span>
+      </div>
+      <div id="mission-banner" class="bg-slate-950/75 border border-amber-400/40 rounded-lg px-3 py-0.5 text-center shadow">
+        <p id="area-text" class="text-[11px] sm:text-xs font-bold text-white drop-shadow">エリア1: SASUKE浮島渡り - タイミングよく飛べ！</p>
+      </div>
+      <!-- ボスHPバー（洋館エリアで表示） -->
+      <div id="boss-hp-wrap" class="hidden w-48 sm:w-64 bg-slate-950/85 border border-emerald-400/70 rounded-lg p-1.5 shadow-lg">
+        <div class="flex justify-between text-[10px] sm:text-xs font-bold text-emerald-300 mb-0.5">
+          <span>目が光る巨大石像</span>
+          <span id="boss-hp-text">100%</span>
+        </div>
+        <div class="w-full h-2.5 bg-slate-800 rounded-full overflow-hidden">
+          <div id="boss-hp-bar" class="h-full bg-gradient-to-r from-emerald-500 to-lime-300 transition-all duration-150" style="width: 100%;"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 右上: 獲得ネジ数・リスタートボタン -->
+    <div class="absolute top-2.5 right-2.5 sm:top-4 sm:right-4 flex items-center gap-2 pointer-events-auto">
+      <div class="flex items-center gap-1.5 bg-slate-900/85 border-2 border-slate-500/70 rounded-xl px-3 py-1.5 shadow-lg">
+        <svg viewBox="0 0 28 28" class="w-5 h-5 sm:w-6 sm:h-6">
+          <circle cx="14" cy="14" r="11" fill="#F59E0B" stroke="#FEF08A" stroke-width="2"/>
+          <path d="M11 8 L17 8 L17 11 L15.5 11 L15.5 20 L12.5 20 L12.5 11 L11 11 Z" fill="#78350F"/>
+        </svg>
+        <span id="screw-count" class="text-white font-extrabold text-sm sm:text-base font-mono">0</span>
+      </div>
+      <button id="restart-btn" title="リスタート" class="game-btn rounded-xl px-2.5 py-2 text-white text-xs sm:text-sm font-bold flex items-center gap-1">
+        <svg viewBox="0 0 24 24" class="w-4 h-4 sm:w-5 sm:h-5 fill-none stroke-current" stroke-width="2.5">
+          <path d="M3 12a9 9 0 1 0 3-6.7L3 8" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M3 3v5h5" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        <span class="hidden sm:inline">やり直す</span>
+      </button>
+    </div>
+
+    <!-- 中央トーストメッセージ -->
+    <div id="toast-msg" class="hidden absolute top-24 left-1/2 -translate-x-1/2 bg-amber-500/95 text-slate-950 font-extrabold text-sm sm:text-base px-4 py-1.5 rounded-full shadow-xl border-2 border-white">
+      メッセージ
+    </div>
+
+    <!-- ミニゲーム1: 浮島タイミングタップUI -->
+    <div id="timing-ui" class="hidden absolute bottom-36 sm:bottom-40 left-1/2 -translate-x-1/2 flex flex-col items-center gap-2 pointer-events-auto">
+      <div class="timing-ring-box bg-slate-950/85 border-2 border-sky-400 rounded-2xl px-4 py-2.5 flex flex-col items-center gap-1.5 shadow-2xl">
+        <span class="text-sky-300 font-extrabold text-xs sm:text-sm tracking-wide">タイミングよくタップ！（緑ゾーンでジャンプ）</span>
+        <div class="relative w-52 sm:w-64 h-6 bg-slate-800 rounded-full overflow-hidden border-2 border-slate-500">
+          <!-- 緑の成功ゾーン -->
+          <div class="absolute top-0 bottom-0 left-[38%] w-[24%] bg-emerald-500/85 border-x-2 border-emerald-200"></div>
+          <!-- 動くカーソル -->
+          <div id="timing-cursor" class="absolute top-0 bottom-0 w-3 bg-amber-300 rounded-full shadow-[0_0_10px_#fde047]" style="left: 0%;"></div>
+        </div>
+        <button id="timing-tap-btn" class="mt-1 bg-gradient-to-r from-emerald-500 to-sky-500 active:scale-95 text-white font-extrabold text-sm px-6 py-1.5 rounded-full shadow-lg border border-white/60">
+          今だ！タップ！ (Space)
+        </button>
+      </div>
+    </div>
+
+    <!-- ミニゲーム2: 滑る坂 上スワイプUI -->
+    <div id="swipe-ui" class="hidden absolute top-1/2 -translate-y-1/2 left-1/2 -translate-x-1/2 flex flex-col items-center gap-2 pointer-events-none">
+      <div class="bg-slate-950/80 border-2 border-amber-400 rounded-2xl px-5 py-3 flex flex-col items-center shadow-2xl">
+        <div class="animate-swipe-up text-amber-300">
+          <svg viewBox="0 0 48 48" class="w-12 h-12 fill-none stroke-current" stroke-width="4.5">
+            <path d="M24 38 L24 10 M12 22 L24 10 L36 22" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </div>
+        <span class="text-white font-extrabold text-sm sm:text-base">上へ連続スワイプで登れ！</span>
+        <span class="text-amber-300 text-[11px] font-bold">PC: 上ドラッグ または Wキー連打</span>
+        <div class="w-44 h-3 bg-slate-800 rounded-full overflow-hidden border border-slate-500 mt-1.5">
+          <div id="swipe-progress" class="h-full bg-gradient-to-r from-amber-500 to-lime-400 transition-all duration-75" style="width: 0%;"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 左下: アナログバーチャルスティック -->
+    <div id="joystick-zone" class="absolute bottom-4 left-4 sm:bottom-6 sm:left-6 w-32 h-32 sm:w-36 sm:h-36 rounded-full bg-slate-900/45 border-2 border-slate-300/45 flex items-center justify-center pointer-events-auto shadow-xl backdrop-blur-[2px]">
+      <!-- 方向ガイド三角 -->
+      <div class="absolute top-2 text-slate-300/50 text-xs">▲</div>
+      <div class="absolute bottom-2 text-slate-300/50 text-xs">▼</div>
+      <div class="absolute left-2 text-slate-300/50 text-xs">◀</div>
+      <div class="absolute right-2 text-slate-300/50 text-xs">▶</div>
+      <!-- スティックノブ -->
+      <div id="joystick-knob" class="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-gradient-to-br from-slate-200/90 to-slate-500/90 border-2 border-white/80 shadow-lg"></div>
+    </div>
+
+    <!-- 右下: 4つの丸型アクションボタン -->
+    <div class="absolute bottom-4 right-4 sm:bottom-6 sm:right-6 grid grid-cols-2 gap-2.5 sm:gap-3 pointer-events-auto">
+      <!-- 攻撃 -->
+      <button id="btn-attack" class="game-btn w-16 h-16 sm:w-20 sm:h-20 rounded-full flex flex-col items-center justify-center text-white">
+        <svg viewBox="0 0 36 36" class="w-7 h-7 sm:w-8 sm:h-8 fill-none stroke-current" stroke-width="2.2">
+          <path d="M8 28 L26 10 M20 8 L28 16 M10 10 L28 28 M8 20 L16 28" stroke-linecap="round"/>
+        </svg>
+        <span class="text-[11px] sm:text-xs font-extrabold leading-none mt-0.5">攻撃</span>
+      </button>
+
+      <!-- ジャンプ -->
+      <button id="btn-jump" class="game-btn w-16 h-16 sm:w-20 sm:h-20 rounded-full flex flex-col items-center justify-center text-white -translate-y-3">
+        <svg viewBox="0 0 36 36" class="w-7 h-7 sm:w-8 sm:h-8 fill-none stroke-current" stroke-width="2.4">
+          <circle cx="18" cy="8" r="3.5" fill="currentColor"/>
+          <path d="M18 12 L18 22 M12 16 L18 13 L25 17 M18 22 L12 29 M18 22 L25 27" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        <span class="text-[11px] sm:text-xs font-extrabold leading-none mt-0.5">ジャンプ</span>
+      </button>
+
+      <!-- つかむ -->
+      <button id="btn-grab" class="game-btn w-16 h-16 sm:w-20 sm:h-20 rounded-full flex flex-col items-center justify-center text-white">
+        <svg viewBox="0 0 36 36" class="w-7 h-7 sm:w-8 sm:h-8 fill-none stroke-current" stroke-width="2.2">
+          <path d="M12 22 C10 18, 12 12, 18 12 C24 12, 26 16, 24 22 L22 27 L14 27 Z" stroke-linejoin="round"/>
+          <path d="M15 16 L15 21 M19 15 L19 21 M22 16 L22 20" stroke-linecap="round"/>
+        </svg>
+        <span class="text-[11px] sm:text-xs font-extrabold leading-none mt-0.5">つかむ</span>
+      </button>
+
+      <!-- はなす -->
+      <button id="btn-release" class="game-btn w-16 h-16 sm:w-20 sm:h-20 rounded-full flex flex-col items-center justify-center text-white">
+        <svg viewBox="0 0 36 36" class="w-7 h-7 sm:w-8 sm:h-8 fill-none stroke-current" stroke-width="2.2">
+          <path d="M12 20 L12 11 M16 18 L16 8 M20 18 L20 9 M24 20 L24 12 M12 20 C12 26, 24 26, 24 20" stroke-linecap="round"/>
+        </svg>
+        <span class="text-[11px] sm:text-xs font-extrabold leading-none mt-0.5">はなす</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- スタート画面 -->
+  <div id="start-screen" class="fixed inset-0 z-20 flex items-center justify-center bg-slate-950/80 backdrop-blur-sm p-4">
+    <div class="max-w-lg w-full bg-gradient-to-b from-slate-800 to-slate-900 border-2 border-amber-400/80 rounded-3xl p-6 sm:p-8 text-center shadow-2xl">
+      <div class="inline-flex items-center gap-2 bg-amber-500/20 border border-amber-400/50 rounded-full px-3.5 py-1 text-amber-300 text-xs font-bold mb-3">
+        <span>3Dアクションアドベンチャー</span>
+      </div>
+      <h1 class="text-2xl sm:text-4xl font-extrabold text-white tracking-tight drop-shadow mb-2">
+        ウエスタンロボの<br class="sm:hidden" /><span class="text-amber-400">大冒険 3D</span>
+      </h1>
+      <p class="text-slate-300 text-xs sm:text-sm mb-5 leading-relaxed">
+        浮島渡り・滑る坂・巨大ハンマー・転がる大玉をくぐり抜け、<br />
+        洋館の奥に潜む「目が光る巨大石像」を打ち倒せ！
+      </p>
+
+      <div class="grid grid-cols-2 gap-2.5 text-left bg-slate-950/60 rounded-2xl p-3.5 mb-6 border border-slate-700 text-xs text-slate-200">
+        <div>
+          <p class="text-amber-300 font-bold mb-1">スマホ / iPad</p>
+          <p>・左スティック：移動</p>
+          <p>・右ボタン：ジャンプ/攻撃/つかむ/はなす</p>
+          <p>・浮島はタップ、坂は上スワイプ！</p>
+        </div>
+        <div>
+          <p class="text-sky-300 font-bold mb-1">PC キーボード</p>
+          <p>・WASD / 矢印：移動</p>
+          <p>・Space：ジャンプ / タイミング</p>
+          <p>・J/クリック：攻撃　K：つかむ　L：はなす</p>
+          <p>・1 / 2 / 3：武器切替</p>
+        </div>
+      </div>
+
+      <button id="start-btn" class="w-full py-3.5 rounded-2xl bg-gradient-to-r from-amber-500 via-orange-500 to-amber-500 hover:brightness-110 active:scale-95 text-slate-950 font-extrabold text-lg sm:text-xl shadow-[0_0_25px_rgba(245,158,11,0.6)] border-2 border-amber-200 transition">
+        ゲームスタート！
+      </button>
+    </div>
+  </div>
+
+  <!-- クリア画面 -->
+  <div id="clear-screen" class="hidden fixed inset-0 z-30 flex items-center justify-center bg-slate-950/85 backdrop-blur-md p-4">
+    <div class="max-w-md w-full bg-gradient-to-b from-slate-800 to-slate-900 border-2 border-emerald-400 rounded-3xl p-6 sm:p-8 text-center shadow-2xl">
+      <div class="text-4xl mb-2">🏆</div>
+      <h2 class="text-3xl font-extrabold text-emerald-400 mb-2">ステージクリア！</h2>
+      <p class="text-slate-300 text-sm mb-5">目が光る巨大石像を撃破し、冒険を制覇しました！</p>
+
+      <div class="bg-slate-950/70 rounded-2xl p-4 mb-6 border border-slate-700 flex flex-col gap-2">
+        <div class="flex justify-between items-center text-base">
+          <span class="text-slate-400 font-bold">クリアタイム</span>
+          <span id="clear-time-text" class="text-amber-300 font-mono font-extrabold text-xl">00:00.00</span>
+        </div>
+        <div class="flex justify-between items-center text-base">
+          <span class="text-slate-400 font-bold">獲得ネジ</span>
+          <span id="clear-screw-text" class="text-emerald-300 font-mono font-extrabold text-xl">0個</span>
+        </div>
+      </div>
+
+      <button id="play-again-btn" class="w-full py-3.5 rounded-2xl bg-gradient-to-r from-emerald-500 to-sky-500 hover:brightness-110 active:scale-95 text-white font-extrabold text-lg shadow-lg border-2 border-emerald-200 transition">
+        もういちど遊ぶ
+      </button>
+    </div>
+  </div>
+
+  <script>
+    // =========================================================================
+    // 1. Web Audio API 効果音エンジン
+    // =========================================================================
+    class SoundEngine {
+      constructor() {
+        this.ctx = null;
+      }
+      init() {
+        if (!this.ctx) {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          if (AudioCtx) this.ctx = new AudioCtx();
+        }
+        if (this.ctx && this.ctx.state === 'suspended') {
+          this.ctx.resume();
+        }
+      }
+      playTone(freqStart, freqEnd, duration, type = 'sine', vol = 0.18) {
+        if (!this.ctx) return;
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freqStart, now);
+        osc.frequency.exponentialRampToValueAtTime(Math.max(20, freqEnd), now + duration);
+        gain.gain.setValueAtTime(vol, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + duration);
+      }
+      playNoise(duration, vol = 0.25) {
+        if (!this.ctx) return;
+        const bufferSize = this.ctx.sampleRate * duration;
+        const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+        const data = buffer.getChannelData(0);
+        for (let i = 0; i < bufferSize; i++) data[i] = Math.random() * 2 - 1;
+        const src = this.ctx.createBufferSource();
+        src.buffer = buffer;
+        const gain = this.ctx.createGain();
+        gain.gain.setValueAtTime(vol, this.ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + duration);
+        src.connect(gain);
+        gain.connect(this.ctx.destination);
+        src.start();
+      }
+      jump() { this.playTone(260, 620, 0.16, 'triangle', 0.18); }
+      slash() { this.playTone(520, 140, 0.12, 'sawtooth', 0.14); }
+      axe() { this.playTone(220, 75, 0.2, 'sawtooth', 0.22); }
+      bazooka() {
+        this.playNoise(0.28, 0.28);
+        this.playTone(160, 45, 0.3, 'square', 0.2);
+      }
+      explosion() {
+        this.playNoise(0.45, 0.35);
+        this.playTone(120, 30, 0.45, 'sawtooth', 0.25);
+      }
+      flatten() {
+        // ペラペラ〜っと潰れるコミカル音
+        this.playTone(600, 110, 0.22, 'sawtooth', 0.22);
+        setTimeout(() => this.playTone(320, 480, 0.18, 'sine', 0.12), 180);
+      }
+      inflate() {
+        // ポヨンッと戻る音
+        this.playTone(180, 560, 0.22, 'sine', 0.22);
+      }
+      splash() {
+        this.playNoise(0.35, 0.24);
+        this.playTone(300, 90, 0.25, 'sine', 0.15);
+      }
+      screw() {
+        this.playTone(880, 1320, 0.12, 'sine', 0.16);
+      }
+      hit() {
+        this.playTone(180, 70, 0.14, 'square', 0.18);
+      }
+      clear() {
+        const notes = [523, 659, 784, 1046];
+        notes.forEach((n, i) => {
+          setTimeout(() => this.playTone(n, n * 1.02, 0.25, 'triangle', 0.22), i * 130);
+        });
+      }
+    }
+
+    const sfx = new SoundEngine();
+
+    // =========================================================================
+    // 2. ゲーム状態 & グローバル変数
+    // =========================================================================
+    const state = {
+      running: false,
+      cleared: false,
+      startTime: 0,
+      elapsed: 0,
+      hp: 100,
+      maxHp: 100,
+      screws: 0,
+      weapon: 'sword', // 'sword' | 'axe' | 'bazooka'
+      bazookaAmmo: 5,
+      attackCooldown: 0,
+      attackAnimTimer: 0,
+      // ペラペラ状態
+      flattened: false,
+      flattenTimer: 0,
+      flattenVel: new THREE.Vector3(),
+      // ミニゲーム状態
+      timingActive: false,
+      timingPos: 0, // 0..1
+      timingDir: 1,
+      currentIslandIdx: -1,
+      islandJumpAnim: null,
+      swipeActive: false,
+      swipeProgress: 0, // 0..1
+      // つかんでいるオブジェクト
+      heldObj: null,
+      // セーフティリスポーン地点
+      checkpoint: new THREE.Vector3(0, 1.5, 4),
+      // ボス撃破フラグ
+      bossDefeated: false,
+    };
+
+    // 入力管理
+    const input = {
+      moveX: 0,
+      moveZ: 0,
+      keys: {},
+      joyActive: false,
+      joyId: null,
+      joyOrigin: { x: 0, y: 0 },
+      joyVec: { x: 0, y: 0 },
+      swipeStartY: null,
+    };
+
+    // Three.js 基本要素
+    let scene, camera, renderer, clock;
+    let playerGroup, playerParts = {};
+    let playerPos = new THREE.Vector3(0, 1.2, 4);
+    let playerVel = new THREE.Vector3(0, 0, 0);
+    let playerYaw = Math.PI; // -Z方向を向く
+    let onGround = false;
+
+    // ステージオブジェクト配列
+    const platforms = [];       // { mesh, minX, maxX, minZ, maxZ, topY, isIsland, islandIdx }
+    const islands = [];         // 浮島リスト
+    const hammers = [];         // 振り子ハンマー
+    const boulders = [];        // 転がる大玉
+    const enemies = [];         // ガイコツ・甲冑・石像ボス
+    const projectiles = [];     // バズーカ砲弾・投げた木箱
+    const grabbables = [];      // 木箱・岩・武器アイテム
+    const screwItems = [];      // 獲得ネジ
+    const particles = [];       // 水しぶき・爆発パーティクル
+    let goalGate = null;
+    let boulderSpawnTimer = 0;
+    let rampZone = { minX: -3.5, maxX: 3.5, startZ: -38, endZ: -52, startY: 0.5, endY: 5.5 };
+
+    // UI要素参照
+    const ui = {
+      hud: document.getElementById('hud'),
+      startScreen: document.getElementById('start-screen'),
+      clearScreen: document.getElementById('clear-screen'),
+      hpBar: document.getElementById('hp-bar'),
+      hpText: document.getElementById('hp-text'),
+      timer: document.getElementById('timer-display'),
+      areaText: document.getElementById('area-text'),
+      screwCount: document.getElementById('screw-count'),
+      bazookaAmmo: document.getElementById('bazooka-ammo'),
+      toast: document.getElementById('toast-msg'),
+      timingUi: document.getElementById('timing-ui'),
+      timingCursor: document.getElementById('timing-cursor'),
+      swipeUi: document.getElementById('swipe-ui'),
+      swipeProgress: document.getElementById('swipe-progress'),
+      bossHpWrap: document.getElementById('boss-hp-wrap'),
+      bossHpBar: document.getElementById('boss-hp-bar'),
+      bossHpText: document.getElementById('boss-hp-text'),
+      clearTimeText: document.getElementById('clear-time-text'),
+      clearScrewText: document.getElementById('clear-screw-text'),
+    };
+
+    let toastTimer = null;
+    function showToast(msg, duration = 1800) {
+      ui.toast.textContent = msg;
+      ui.toast.classList.remove('hidden');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => ui.toast.classList.add('hidden'), duration);
+    }
+
+    function formatTime(sec) {
+      const m = Math.floor(sec / 60);
+      const s = Math.floor(sec % 60);
+      const cs = Math.floor((sec * 100) % 100);
+      return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}.${String(cs).padStart(2, '0')}`;
+    }
+
+    // =========================================================================
+    // 3. Three.js 初期化 & ウエスタンロボの3Dモデル構築
+    // =========================================================================
+    function initThree() {
+      const canvas = document.getElementById('game-canvas');
+      renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+      scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x1e293b);
+      scene.fog = new THREE.Fog(0x1e293b, 28, 95);
+
+      camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 200);
+      clock = new THREE.Clock();
+
+      // ライト設定
+      const ambient = new THREE.AmbientLight(0xcbd5e1, 0.65);
+      scene.add(ambient);
+
+      const dirLight = new THREE.DirectionalLight(0xfffbeb, 0.95);
+      dirLight.position.set(18, 35, 20);
+      dirLight.castShadow = true;
+      dirLight.shadow.mapSize.set(1024, 1024);
+      scene.add(dirLight);
+
+      // 主人公の周りをほんのり照らすライト（暗い洞窟対策）
+      const playerLight = new THREE.PointLight(0xffedd5, 0.8, 16);
+      playerLight.position.set(0, 3, 0);
+      scene.add(playerLight);
+      state.playerLight = playerLight;
+
+      buildPlayerRobot();
+      buildStage();
+
+      window.addEventListener('resize', () => {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+      });
+    }
+
+    function buildPlayerRobot() {
+      playerGroup = new THREE.Group();
+
+      const silverMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.65, roughness: 0.3 });
+      const darkMetal = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.7, roughness: 0.4 });
+      const jeansMat = new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.85 });
+      const leatherMat = new THREE.MeshStandardMaterial({ color: 0x8b4513, roughness: 0.75 });
+      const hatBandMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.4 });
+      const eyeMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x38bdf8, emissiveIntensity: 1.5 });
+
+      // 胴体（銀色メカ）
+      const torso = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.8, 0.45), silverMat);
+      torso.position.y = 1.35;
+      torso.castShadow = true;
+      playerGroup.add(torso);
+
+      // ベルト
+      const belt = new THREE.Mesh(new THREE.BoxGeometry(0.78, 0.14, 0.48), leatherMat);
+      belt.position.y = 0.96;
+      playerGroup.add(belt);
+      const buckle = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.15, 0.5), hatBandMat);
+      buckle.position.y = 0.96;
+      playerGroup.add(buckle);
+
+      // 頭
+      const headGroup = new THREE.Group();
+      headGroup.position.y = 2.02;
+      const head = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.48, 0.48), silverMat);
+      head.castShadow = true;
+      headGroup.add(head);
+
+      // バイザーと青い目
+      const visor = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.16, 0.06), darkMetal);
+      visor.position.set(0, 0.03, 0.23);
+      headGroup.add(visor);
+      const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.055, 8, 8), eyeMat);
+      eyeL.position.set(-0.1, 0.03, 0.26);
+      const eyeR = eyeL.clone();
+      eyeR.position.x = 0.1;
+      headGroup.add(eyeL, eyeR);
+
+      // テンガロンハット
+      const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.58, 0.07, 16), leatherMat);
+      brim.position.y = 0.26;
+      headGroup.add(brim);
+      const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.34, 0.32, 12), leatherMat);
+      crown.position.y = 0.42;
+      headGroup.add(crown);
+      const band = new THREE.Mesh(new THREE.CylinderGeometry(0.345, 0.345, 0.07, 12), hatBandMat);
+      band.position.y = 0.31;
+      headGroup.add(band);
+
+      playerGroup.add(headGroup);
+      playerParts.head = headGroup;
+
+      // 腕（左右）
+      const armL = new THREE.Group();
+      armL.position.set(-0.5, 1.65, 0);
+      const armLMesh = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.7, 0.22), silverMat);
+      armLMesh.position.y = -0.28;
+      armLMesh.castShadow = true;
+      armL.add(armLMesh);
+      playerGroup.add(armL);
+
+      const armR = new THREE.Group();
+      armR.position.set(0.5, 1.65, 0);
+      const armRMesh = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.7, 0.22), silverMat);
+      armRMesh.position.y = -0.28;
+      armRMesh.castShadow = true;
+      armR.add(armRMesh);
+
+      // 右手に装備する武器メッシュ
+      const weaponHolder = new THREE.Group();
+      weaponHolder.position.set(0, -0.55, 0.18);
+
+      // 剣
+      const swordMesh = new THREE.Group();
+      const blade = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.95, 0.16), new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.85, roughness: 0.15 }));
+      blade.position.set(0, 0.45, 0.3);
+      blade.rotation.x = Math.PI / 3;
+      const guard = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.08, 0.12), hatBandMat);
+      guard.position.set(0, 0.05, 0.05);
+      swordMesh.add(blade, guard);
+
+      // 斧
+      const axeMesh = new THREE.Group();
+      const axeHandle = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 1.1, 8), leatherMat);
+      axeHandle.position.set(0, 0.4, 0.35);
+      axeHandle.rotation.x = Math.PI / 3;
+      const axeHead = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.38, 0.45), new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.8, roughness: 0.25 }));
+      axeHead.position.set(0, 0.65, 0.65);
+      axeHead.rotation.x = Math.PI / 3;
+      axeMesh.add(axeHandle, axeHead);
+      axeMesh.visible = false;
+
+      // バズーカ
+      const bazookaMesh = new THREE.Group();
+      const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 1.15, 12), darkMetal);
+      tube.rotation.x = Math.PI / 2;
+      tube.position.set(0, 0.1, 0.35);
+      const tip = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.16, 0.18, 12), new THREE.MeshStandardMaterial({ color: 0xf97316 }));
+      tip.rotation.x = Math.PI / 2;
+      tip.position.set(0, 0.1, 0.92);
+      bazookaMesh.add(tube, tip);
+      bazookaMesh.visible = false;
+
+      weaponHolder.add(swordMesh, axeMesh, bazookaMesh);
+      armR.add(weaponHolder);
+      playerGroup.add(armR);
+
+      playerParts.armL = armL;
+      playerParts.armR = armR;
+      playerParts.weapons = { sword: swordMesh, axe: axeMesh, bazooka: bazookaMesh };
+
+      // 脚（青いジーパン + 茶色ウエスタンブーツ）
+      function makeLeg(x) {
+        const leg = new THREE.Group();
+        leg.position.set(x, 0.9, 0);
+        const jeans = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.58, 0.3), jeansMat);
+        jeans.position.y = -0.29;
+        jeans.castShadow = true;
+        const boot = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.34, 0.38), leatherMat);
+        boot.position.set(0, -0.73, 0.04);
+        boot.castShadow = true;
+        leg.add(jeans, boot);
+        return leg;
+      }
+      const legL = makeLeg(-0.2);
+      const legR = makeLeg(0.2);
+      playerGroup.add(legL, legR);
+      playerParts.legL = legL;
+      playerParts.legR = legR;
+
+      playerGroup.position.copy(playerPos);
+      scene.add(playerGroup);
+    }
+
+    // =========================================================================
+    // 4. シームレスな5エリア・ステージ構築
+    // =========================================================================
+    function addPlatform(x, y, z, w, h, d, color, opts = {}) {
+      const mat = new THREE.MeshStandardMaterial({ color, roughness: opts.roughness ?? 0.85, metalness: opts.metalness ?? 0.05 });
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+      mesh.position.set(x, y - h / 2, z);
+      mesh.receiveShadow = true;
+      mesh.castShadow = opts.castShadow ?? false;
+      scene.add(mesh);
+      const p = {
+        mesh,
+        minX: x - w / 2, maxX: x + w / 2,
+        minZ: z - d / 2, maxZ: z + d / 2,
+        topY: y,
+        isIsland: !!opts.isIsland,
+        islandIdx: opts.islandIdx ?? -1,
+        centerX: x, centerZ: z,
+      };
+      platforms.push(p);
+      return p;
+    }
+
+    function addScrew(x, y, z) {
+      const group = new THREE.Group();
+      const gold = new THREE.MeshStandardMaterial({ color: 0xfbbf24, metalness: 0.7, roughness: 0.25, emissive: 0x78350f, emissiveIntensity: 0.3 });
+      const head = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.16, 10), gold);
+      const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.45, 8), gold);
+      shaft.position.y = -0.28;
+      group.add(head, shaft);
+      group.position.set(x, y, z);
+      scene.add(group);
+      screwItems.push({ mesh: group, collected: false });
+    }
+
+    function addCrate(x, y, z, isRock = false) {
+      const mat = isRock
+        ? new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.9 })
+        : new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.8 });
+      const geo = isRock ? new THREE.DodecahedronGeometry(0.55, 0) : new THREE.BoxGeometry(0.9, 0.9, 0.9);
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.set(x, y + 0.45, z);
+      mesh.castShadow = true;
+      scene.add(mesh);
+      grabbables.push({ mesh, type: isRock ? 'rock' : 'crate', baseY: y + 0.45, active: true });
+    }
+
+    function addWeaponPickup(x, y, z, weaponType) {
+      const colors = { axe: 0x94a3b8, bazooka: 0xf97316, sword: 0x38bdf8 };
+      const mesh = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.45, 0),
+        new THREE.MeshStandardMaterial({ color: colors[weaponType], emissive: colors[weaponType], emissiveIntensity: 0.5 })
+      );
+      mesh.position.set(x, y + 0.8, z);
+      scene.add(mesh);
+      grabbables.push({ mesh, type: 'weapon', weaponType, active: true });
+    }
+
+    function addTorch(x, y, z) {
+      const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.06, 1.1, 6), new THREE.MeshStandardMaterial({ color: 0x78350f }));
+      stick.position.set(x, y, z);
+      scene.add(stick);
+      const flame = new THREE.Mesh(
+        new THREE.ConeGeometry(0.2, 0.45, 8),
+        new THREE.MeshBasicMaterial({ color: 0xf97316 })
+      );
+      flame.position.set(x, y + 0.72, z);
+      scene.add(flame);
+      const light = new THREE.PointLight(0xff7b00, 1.3, 14);
+      light.position.set(x, y + 0.9, z);
+      scene.add(light);
+    }
+
+    function buildEnemy(type, x, y, z) {
+      const group = new THREE.Group();
+      let hp = 30;
+      let scale = 1;
+      let speed = 2.4;
+
+      if (type === 'skeleton') {
+        hp = 35;
+        const bone = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.6 });
+        const body = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.8, 0.35), bone);
+        body.position.y = 1.1;
+        const skull = new THREE.Mesh(new THREE.SphereGeometry(0.32, 10, 10), bone);
+        skull.position.y = 1.75;
+        const legL = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.7, 0.16), bone);
+        legL.position.set(-0.16, 0.35, 0);
+        const legR = legL.clone();
+        legR.position.x = 0.16;
+        const sword = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.85, 0.14), new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.8 }));
+        sword.position.set(0.45, 1.2, 0.35);
+        sword.rotation.x = Math.PI / 3;
+        group.add(body, skull, legL, legR, sword);
+      } else if (type === 'armor') {
+        hp = 70;
+        speed = 1.8;
+        const steel = new THREE.MeshStandardMaterial({ color: 0x64748b, metalness: 0.8, roughness: 0.25 });
+        const plume = new THREE.MeshStandardMaterial({ color: 0xef4444 });
+        const body = new THREE.Mesh(new THREE.BoxGeometry(0.85, 1.0, 0.55), steel);
+        body.position.y = 1.25;
+        const helm = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.52, 0.52), steel);
+        helm.position.y = 2.02;
+        const crest = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.28, 0.45), plume);
+        crest.position.y = 2.38;
+        const legs = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.75, 0.42), steel);
+        legs.position.y = 0.38;
+        group.add(body, helm, crest, legs);
+      } else if (type === 'boss') {
+        hp = 220;
+        speed = 1.5;
+        scale = 1;
+        const stone = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.92 });
+        const glowGreen = new THREE.MeshStandardMaterial({ color: 0x34d399, emissive: 0x10b981, emissiveIntensity: 2.2 });
+        const base = new THREE.Mesh(new THREE.BoxGeometry(2.8, 3.2, 2.2), stone);
+        base.position.y = 1.6;
+        const head = new THREE.Mesh(new THREE.BoxGeometry(2.1, 1.9, 1.8), stone);
+        head.position.y = 4.1;
+        const crown = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.5, 2.0), stone);
+        crown.position.y = 5.2;
+        // 緑色に光る目
+        const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.26, 12, 12), glowGreen);
+        eyeL.position.set(-0.48, 4.25, 0.92);
+        const eyeR = eyeL.clone();
+        eyeR.position.x = 0.48;
+        const eyeLight = new THREE.PointLight(0x10b981, 2.5, 16);
+        eyeLight.position.set(0, 4.2, 1.5);
+        group.add(base, head, crown, eyeL, eyeR, eyeLight);
+      }
+
+      group.position.set(x, y, z);
+      group.scale.setScalar(scale);
+      scene.add(group);
+      enemies.push({
+        type,
+        mesh: group,
+        hp,
+        maxHp: hp,
+        speed,
+        homeX: x,
+        homeZ: z,
+        baseY: y,
+        alive: true,
+        hitFlash: 0,
+        attackTimer: 0,
+      });
+    }
+
+    function buildStage() {
+      // -------------------------------------------------------------
+      // エリア1: スタート地点 & SASUKE風・浮島渡りゾーン (Z: 8 〜 -38)
+      // -------------------------------------------------------------
+      addPlatform(0, 0.5, 4, 12, 2, 10, 0x64748b); // スタート広場
+      addCrate(-3.2, 0.5, 2, false);
+      addScrew(0, 1.4, 0.5);
+
+      // 水面
+      const water = new THREE.Mesh(
+        new THREE.PlaneGeometry(50, 44),
+        new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.2, metalness: 0.3, transparent: true, opacity: 0.85 })
+      );
+      water.rotation.x = -Math.PI / 2;
+      water.position.set(0, -0.6, -18);
+      scene.add(water);
+
+      // 浮島4つ
+      const islandCoords = [
+        { x: 0, z: -5 },
+        { x: -1.8, z: -12.5 },
+        { x: 1.8, z: -20 },
+        { x: 0, z: -27.5 },
+      ];
+      islandCoords.forEach((pt, idx) => {
+        const p = addPlatform(pt.x, 0.4, pt.z, 4.4, 1.2, 4.4, 0x78716c, { isIsland: true, islandIdx: idx });
+        islands.push(p);
+        addScrew(pt.x, 1.4, pt.z);
+      });
+
+      // 浮島ゴールの対岸（エリア2入口）
+      addPlatform(0, 0.5, -35, 11, 2, 7, 0x64748b);
+
+      // -------------------------------------------------------------
+      // エリア2: SASUKE風・滑る坂（そり立つ壁） (Z: -38 〜 -52)
+      // -------------------------------------------------------------
+      const rampLen = 14.8;
+      const rampMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(7, 0.6, rampLen),
+        new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.65 })
+      );
+      rampMesh.position.set(0, 2.75, -45);
+      rampMesh.rotation.x = Math.atan2(5.0, 14.0);
+      rampMesh.receiveShadow = true;
+      scene.add(rampMesh);
+
+      // 坂の上の足場
+      addPlatform(0, 5.5, -55, 11, 2, 7, 0x57534e);
+      addWeaponPickup(2.5, 5.5, -55, 'axe');
+      addScrew(0, 6.5, -55);
+
+      // -------------------------------------------------------------
+      // エリア3: 巨大振り子ハンマー地帯 (Z: -58 〜 -84)
+      // -------------------------------------------------------------
+      addPlatform(0, 5.5, -71, 8.5, 2, 26, 0x475569);
+      addCrate(-2.5, 5.5, -63, true);
+      addScrew(0, 6.5, -66);
+      addScrew(0, 6.5, -76);
+
+      // 振り子ハンマー2基
+      [-66, -76].forEach((hz, i) => {
+        const pivot = new THREE.Group();
+        pivot.position.set(0, 14.5, hz);
+        const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 8.0, 8), new THREE.MeshStandardMaterial({ color: 0x78350f }));
+        rod.position.y = -4.0;
+        const head = new THREE.Mesh(new THREE.BoxGeometry(2.8, 1.5, 1.5), new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.7, roughness: 0.3 }));
+        head.position.y = -8.0;
+        head.castShadow = true;
+        pivot.add(rod, head);
+        scene.add(pivot);
+        hammers.push({ pivot, head, z: hz, phase: i * Math.PI, speed: 2.1 + i * 0.3 });
+      });
+
+      // -------------------------------------------------------------
+      // エリア4: インディ・ジョーンズ風・暗い洞窟＆転がる大玉 (Z: -84 〜 -124)
+      // -------------------------------------------------------------
+      addPlatform(0, 5.5, -104, 8.5, 2, 40, 0x334155);
+
+      // 洞窟の壁と天井（雰囲気づくり）
+      const wallMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.95 });
+      const ceiling = new THREE.Mesh(new THREE.BoxGeometry(16, 1.5, 40), wallMat);
+      ceiling.position.set(0, 14, -104);
+      scene.add(ceiling);
+
+      // 隠れ場所（くぼみ）を左右に2か所設置
+      const alcoveZ = [-95, -110];
+      alcoveZ.forEach((az, i) => {
+        const side = i % 2 === 0 ? -1 : 1;
+        addPlatform(side * 6.2, 5.5, az, 4.5, 2, 5.5, 0x475569);
+        addTorch(side * 7.5, 6.8, az);
+        addScrew(side * 6.2, 6.5, az);
+      });
+
+      // 洞窟のたいまつ
+      [-88, -100, -115].forEach((tz) => {
+        addTorch(-4.1, 7.2, tz);
+        addTorch(4.1, 7.2, tz);
+      });
+
+      addWeaponPickup(0, 5.5, -86, 'bazooka');
+
+      // -------------------------------------------------------------
+      // エリア5: 洋館・バトル＆目が光る石像ボス (Z: -124 〜 -162)
+      // -------------------------------------------------------------
+      addPlatform(0, 5.5, -143, 22, 2, 38, 0x3f3f46);
+      addTorch(-9, 7.5, -130);
+      addTorch(9, 7.5, -130);
+      addTorch(-9, 7.5, -152);
+      addTorch(9, 7.5, -152);
+
+      // 敵配置
+      buildEnemy('skeleton', -4.5, 5.5, -131);
+      buildEnemy('skeleton', 4.5, 5.5, -131);
+      buildEnemy('armor', 0, 5.5, -139);
+      buildEnemy('boss', 0, 5.5, -151);
+
+      // 投げられる木箱・岩
+      addCrate(-6, 5.5, -136, false);
+      addCrate(6, 5.5, -136, true);
+      addScrew(-5, 6.5, -145);
+      addScrew(5, 6.5, -145);
+
+      // ゴールゲート
+      const gateGroup = new THREE.Group();
+      const goldMat = new THREE.MeshStandardMaterial({ color: 0xfbbf24, metalness: 0.7, roughness: 0.25, emissive: 0xb45309, emissiveIntensity: 0.4 });
+      const pL = new THREE.Mesh(new THREE.BoxGeometry(0.8, 6.5, 0.8), goldMat);
+      pL.position.set(-3.2, 3.25, 0);
+      const pR = pL.clone();
+      pR.position.x = 3.2;
+      const topBar = new THREE.Mesh(new THREE.BoxGeometry(7.2, 0.9, 0.9), goldMat);
+      topBar.position.set(0, 6.5, 0);
+      const portal = new THREE.Mesh(
+        new THREE.PlaneGeometry(5.6, 5.8),
+        new THREE.MeshBasicMaterial({ color: 0x34d399, transparent: true, opacity: 0.35, side: THREE.DoubleSide })
+      );
+      portal.position.set(0, 3.0, 0);
+      gateGroup.add(pL, pR, topBar, portal);
+      gateGroup.position.set(0, 5.5, -160);
+      gateGroup.visible = false; // ボス撃破で出現！
+      scene.add(gateGroup);
+      goalGate = gateGroup;
+    }
+
+    // =========================================================================
+    // 5. パーティクル・アクション・攻撃・ペラペラ演出
+    // =========================================================================
+    function spawnParticles(pos, color, count = 14, speed = 5) {
+      const geo = new THREE.SphereGeometry(0.16, 6, 6);
+      const mat = new THREE.MeshBasicMaterial({ color });
+      for (let i = 0; i < count; i++) {
+        const m = new THREE.Mesh(geo, mat);
+        m.position.copy(pos);
+        scene.add(m);
+        particles.push({
+          mesh: m,
+          vel: new THREE.Vector3(
+            (Math.random() - 0.5) * speed * 2,
+            Math.random() * speed * 1.4 + 1.5,
+            (Math.random() - 0.5) * speed * 2
+          ),
+          life: 0.55 + Math.random() * 0.35,
+        });
+      }
+    }
+
+    function triggerFlatten(pushZ = 6.5) {
+      if (state.flattened) return;
+      state.flattened = true;
+      state.flattenTimer = 2.5;
+      state.flattenVel.set((Math.random() - 0.5) * 3, 5.5, pushZ);
+      sfx.flatten();
+      damagePlayer(12);
+      showToast('ペラペラになった！ ひらひら〜っ', 2000);
+    }
+
+    function damagePlayer(amount) {
+      state.hp = Math.max(10, state.hp - amount); // コミカルに継続できるようHP10で踏ん張る
+      ui.hpBar.style.width = `${(state.hp / state.maxHp) * 100}%`;
+      ui.hpText.textContent = `${state.hp}/${state.maxHp}`;
+    }
+
+    function selectWeapon(w) {
+      state.weapon = w;
+      ['bazooka', 'axe', 'sword'].forEach((k) => {
+        document.getElementById(`slot-${k}`).classList.toggle('active', k === w);
+        playerParts.weapons[k].visible = (k === w);
+      });
+    }
+
+    function doJump() {
+      if (!state.running || state.cleared || state.flattened) return;
+      // タイミングタップ中ならタイミング判定へ
+      if (state.timingActive) {
+        attemptTimingJump();
+        return;
+      }
+      if (onGround) {
+        playerVel.y = 9.2;
+        onGround = false;
+        sfx.jump();
+      }
+    }
+
+    function attemptTimingJump() {
+      const p = state.timingPos;
+      if (p >= 0.36 && p <= 0.64) {
+        // 成功！次の浮島または対岸へ華麗にジャンプ
+        sfx.jump();
+        const nextIdx = state.currentIslandIdx + 1;
+        const target = nextIdx < islands.length
+          ? new THREE.Vector3(islands[nextIdx].centerX, 0.5, islands[nextIdx].centerZ)
+          : new THREE.Vector3(0, 0.6, -34.5);
+        state.islandJumpAnim = {
+          start: playerPos.clone(),
+          end: target,
+          t: 0,
+          duration: 0.55,
+        };
+        state.timingActive = false;
+        ui.timingUi.classList.add('hidden');
+        showToast('ナイスタイミング！', 900);
+      } else {
+        // 失敗！池ポチャ
+        sfx.splash();
+        spawnParticles(playerPos.clone(), 0x38bdf8, 18, 5);
+        showToast('タイミング失敗！ 池ポチャ！', 1300);
+        playerPos.copy(state.checkpoint);
+        playerVel.set(0, 0, 0);
+        state.timingActive = false;
+        ui.timingUi.classList.add('hidden');
+      }
+    }
+
+    function doAttack() {
+      if (!state.running || state.cleared || state.flattened || state.attackCooldown > 0) return;
+
+      const forward = new THREE.Vector3(Math.sin(playerYaw), 0, Math.cos(playerYaw));
+
+      if (state.weapon === 'bazooka') {
+        if (state.bazookaAmmo <= 0) {
+          showToast('バズーカの弾がない！ 剣か斧を使おう', 1400);
+          return;
+        }
+        state.bazookaAmmo--;
+        ui.bazookaAmmo.textContent = `残${state.bazookaAmmo}`;
+        state.attackCooldown = 0.55;
+        state.attackAnimTimer = 0.25;
+        sfx.bazooka();
+
+        const rocket = new THREE.Mesh(
+          new THREE.SphereGeometry(0.28, 10, 10),
+          new THREE.MeshBasicMaterial({ color: 0xf97316 })
+        );
+        rocket.position.copy(playerPos).add(new THREE.Vector3(0, 1.3, 0)).addScaledVector(forward, 1.0);
+        scene.add(rocket);
+        projectiles.push({
+          mesh: rocket,
+          vel: forward.clone().multiplyScalar(24),
+          type: 'rocket',
+          life: 2.2,
+        });
+        return;
+      }
+
+      // 剣・斧の近接攻撃
+      const isAxe = state.weapon === 'axe';
+      state.attackCooldown = isAxe ? 0.55 : 0.28;
+      state.attackAnimTimer = 0.22;
+      isAxe ? sfx.axe() : sfx.slash();
+
+      const range = isAxe ? 3.8 : 2.9;
+      const dmg = isAxe ? 48 : 24;
+
+      enemies.forEach((e) => {
+        if (!e.alive) return;
+        const dist = e.mesh.position.distanceTo(playerPos);
+        if (dist <= range + (e.type === 'boss' ? 1.5 : 0)) {
+          damageEnemy(e, dmg);
+        }
+      });
+    }
+
+    function damageEnemy(e, dmg) {
+      e.hp -= dmg;
+      e.hitFlash = 0.18;
+      sfx.hit();
+      spawnParticles(e.mesh.position.clone().add(new THREE.Vector3(0, 1.5, 0)), 0xfbbf24, 10, 4);
+      if (e.hp <= 0) {
+        e.alive = false;
+        e.mesh.visible = false;
+        spawnParticles(e.mesh.position.clone().add(new THREE.Vector3(0, 1.5, 0)), 0x34d399, 22, 6);
+        if (e.type === 'boss') {
+          state.bossDefeated = true;
+          ui.bossHpWrap.classList.add('hidden');
+          goalGate.visible = true;
+          sfx.clear();
+          showToast('巨大石像を撃破！ ゴールゲートが出現！', 2800);
+        } else {
+          showToast(e.type === 'armor' ? '甲冑を撃破！' : 'ガイコツを撃破！', 1100);
+        }
+      }
+    }
+
+    function doGrab() {
+      if (!state.running || state.cleared || state.flattened) return;
+      if (state.heldObj) {
+        showToast('すでに物を持っている！「はなす」で投げよう', 1200);
+        return;
+      }
+      // 近くのアイテム・木箱・岩を探す
+      let best = null;
+      let bestDist = 3.2;
+      grabbables.forEach((g) => {
+        if (!g.active) return;
+        const d = g.mesh.position.distanceTo(playerPos);
+        if (d < bestDist) {
+          bestDist = d;
+          best = g;
+        }
+      });
+
+      if (!best) {
+        showToast('近くにつかめる物がない', 900);
+        return;
+      }
+
+      if (best.type === 'weapon') {
+        best.active = false;
+        best.mesh.visible = false;
+        sfx.screw();
+        if (best.weaponType === 'bazooka') {
+          state.bazookaAmmo += 5;
+          ui.bazookaAmmo.textContent = `残${state.bazookaAmmo}`;
+          selectWeapon('bazooka');
+          showToast('バズーカ弾を拾った！ (+5発)', 1500);
+        } else {
+          selectWeapon(best.weaponType);
+          showToast(`${best.weaponType === 'axe' ? '斧' : '剣'}を拾って装備した！`, 1500);
+        }
+      } else {
+        best.active = false;
+        state.heldObj = best;
+        sfx.jump();
+        showToast('持ち上げた！「はなす」で投げつけろ！', 1400);
+      }
+    }
+
+    function doRelease() {
+      if (!state.running || state.cleared || state.flattened) return;
+      if (!state.heldObj) return;
+      const obj = state.heldObj;
+      state.heldObj = null;
+      const forward = new THREE.Vector3(Math.sin(playerYaw), 0.25, Math.cos(playerYaw)).normalize();
+      sfx.axe();
+      projectiles.push({
+        mesh: obj.mesh,
+        vel: forward.multiplyScalar(17),
+        type: 'thrown',
+        life: 2.0,
+      });
+    }
+
+    // =========================================================================
+    // 6. 大玉の生成（エリア4）
+    // =========================================================================
+    function spawnBoulder() {
+      const boulder = new THREE.Mesh(
+        new THREE.DodecahedronGeometry(2.1, 1),
+        new THREE.MeshStandardMaterial({ color: 0x57534e, roughness: 0.92 })
+      );
+      boulder.position.set(0, 7.6, -121);
+      boulder.castShadow = true;
+      scene.add(boulder);
+      boulders.push({ mesh: boulder, speed: 12.5, active: true });
+    }
+
+    // =========================================================================
+    // 7. 入力イベント設定（タッチ・スティック・ボタン・スワイプ・キーボード）
+    // =========================================================================
+    function setupInputs() {
+      // 武器スロット切替
+      ['bazooka', 'axe', 'sword'].forEach((w) => {
+        document.getElementById(`slot-${w}`).addEventListener('click', () => selectWeapon(w));
+      });
+
+      // アクションボタン
+      const bindBtn = (id, fn) => {
+        const el = document.getElementById(id);
+        el.addEventListener('touchstart', (e) => { e.preventDefault(); sfx.init(); el.classList.add('pressed'); fn(); }, { passive: false });
+        el.addEventListener('touchend', () => el.classList.remove('pressed'));
+        el.addEventListener('mousedown', (e) => { e.preventDefault(); sfx.init(); el.classList.add('pressed'); fn(); });
+        el.addEventListener('mouseup', () => el.classList.remove('pressed'));
+      };
+      bindBtn('btn-jump', doJump);
+      bindBtn('btn-attack', doAttack);
+      bindBtn('btn-grab', doGrab);
+      bindBtn('btn-release', doRelease);
+
+      document.getElementById('timing-tap-btn').addEventListener('click', () => { sfx.init(); doJump(); });
+      document.getElementById('restart-btn').addEventListener('click', resetGame);
+      document.getElementById('start-btn').addEventListener('click', startGame);
+      document.getElementById('play-again-btn').addEventListener('click', resetGame);
+
+      // バーチャルスティック
+      const joyZone = document.getElementById('joystick-zone');
+      const joyKnob = document.getElementById('joystick-knob');
+      const maxR = 42;
+
+      const updateJoy = (cx, cy) => {
+        const dx = cx - input.joyOrigin.x;
+        const dy = cy - input.joyOrigin.y;
+        const dist = Math.hypot(dx, dy);
+        const clamped = Math.min(dist, maxR);
+        const ang = Math.atan2(dy, dx);
+        const nx = Math.cos(ang) * clamped;
+        const ny = Math.sin(ang) * clamped;
+        joyKnob.style.transform = `translate(${nx}px, ${ny}px)`;
+        input.joyVec.x = nx / maxR;
+        input.joyVec.y = ny / maxR;
+      };
+
+      joyZone.addEventListener('touchstart', (e) => {
+        e.preventDefault();
+        sfx.init();
+        const t = e.changedTouches[0];
+        const rect = joyZone.getBoundingClientRect();
+        input.joyActive = true;
+        input.joyId = t.identifier;
+        input.joyOrigin = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+        updateJoy(t.clientX, t.clientY);
+      }, { passive: false });
+
+      window.addEventListener('touchmove', (e) => {
+        for (const t of e.changedTouches) {
+          if (input.joyActive && t.identifier === input.joyId) {
+            updateJoy(t.clientX, t.clientY);
+          } else if (state.swipeActive && input.swipeStartY !== null) {
+            const dy = input.swipeStartY - t.clientY;
+            if (dy > 28) {
+              state.swipeProgress = Math.min(1, state.swipeProgress + 0.14);
+              input.swipeStartY = t.clientY;
+              sfx.jump();
+            }
+          }
+        }
+      }, { passive: false });
+
+      window.addEventListener('touchend', (e) => {
+        for (const t of e.changedTouches) {
+          if (input.joyActive && t.identifier === input.joyId) {
+            input.joyActive = false;
+            input.joyId = null;
+            input.joyVec.x = 0;
+            input.joyVec.y = 0;
+            joyKnob.style.transform = 'translate(0px, 0px)';
+          }
+        }
+        input.swipeStartY = null;
+      });
+
+      // 画面タッチでのスワイプ開始検出
+      const canvas = document.getElementById('game-canvas');
+      canvas.addEventListener('touchstart', (e) => {
+        if (state.swipeActive) {
+          input.swipeStartY = e.touches[0].clientY;
+        }
+      }, { passive: true });
+
+      // PCマウスでの上ドラッグ（滑る坂）＆左クリック攻撃
+      canvas.addEventListener('mousedown', (e) => {
+        if (!state.running || state.cleared) return;
+        sfx.init();
+        if (state.swipeActive) {
+          input.swipeStartY = e.clientY;
+        } else if (e.button === 0) {
+          doAttack();
+        }
+      });
+      window.addEventListener('mousemove', (e) => {
+        if (state.swipeActive && input.swipeStartY !== null && e.buttons === 1) {
+          const dy = input.swipeStartY - e.clientY;
+          if (dy > 25) {
+            state.swipeProgress = Math.min(1, state.swipeProgress + 0.14);
+            input.swipeStartY = e.clientY;
+          }
+        }
+      });
+      window.addEventListener('mouseup', () => { input.swipeStartY = null; });
+
+      // キーボード
+      window.addEventListener('keydown', (e) => {
+        input.keys[e.code] = true;
+        if (!state.running || state.cleared) return;
+        sfx.init();
+        if (e.code === 'Space') { e.preventDefault(); doJump(); }
+        if (e.code === 'KeyJ') doAttack();
+        if (e.code === 'KeyK') doGrab();
+        if (e.code === 'KeyL') doRelease();
+        if (e.code === 'Digit1') selectWeapon('bazooka');
+        if (e.code === 'Digit2') selectWeapon('axe');
+        if (e.code === 'Digit3') selectWeapon('sword');
+        if (state.swipeActive && (e.code === 'KeyW' || e.code === 'ArrowUp')) {
+          state.swipeProgress = Math.min(1, state.swipeProgress + 0.11);
+        }
+      });
+      window.addEventListener('keyup', (e) => { input.keys[e.code] = false; });
+    }
+
+    // =========================================================================
+    // 8. ゲーム開始・リセット
+    // =========================================================================
+    function startGame() {
+      sfx.init();
+      ui.startScreen.classList.add('hidden');
+      ui.hud.classList.remove('hidden');
+      resetGame();
+    }
+
+    function resetGame() {
+      state.running = true;
+      state.cleared = false;
+      state.startTime = performance.now();
+      state.elapsed = 0;
+      state.hp = 100;
+      state.screws = 0;
+      state.bazookaAmmo = 5;
+      state.flattened = false;
+      state.flattenTimer = 0;
+      state.timingActive = false;
+      state.swipeActive = false;
+      state.swipeProgress = 0;
+      state.islandJumpAnim = null;
+      state.heldObj = null;
+      state.bossDefeated = false;
+      state.checkpoint.set(0, 1.5, 4);
+
+      playerPos.set(0, 1.5, 4);
+      playerVel.set(0, 0, 0);
+      playerYaw = Math.PI;
+      playerGroup.scale.set(1, 1, 1);
+      playerGroup.rotation.set(0, playerYaw, 0);
+
+      ui.hpBar.style.width = '100%';
+      ui.hpText.textContent = '100/100';
+      ui.screwCount.textContent = '0';
+      ui.bazookaAmmo.textContent = '残5';
+      ui.clearScreen.classList.add('hidden');
+      ui.timingUi.classList.add('hidden');
+      ui.swipeUi.classList.add('hidden');
+      ui.bossHpWrap.classList.add('hidden');
+      selectWeapon('sword');
+
+      // 敵・ネジ・アイテムを復活
+      enemies.forEach((e) => {
+        e.hp = e.maxHp;
+        e.alive = true;
+        e.mesh.visible = true;
+        e.mesh.position.set(e.homeX, e.baseY, e.homeZ);
+      });
+      screwItems.forEach((s) => { s.collected = false; s.mesh.visible = true; });
+      grabbables.forEach((g) => { g.active = true; g.mesh.visible = true; });
+      if (goalGate) goalGate.visible = false;
+    }
+
+    // =========================================================================
+    // 9. メインゲームループ
+    // =========================================================================
+    function updateAreaBanner() {
+      const z = playerPos.z;
+      if (z > -34) {
+        ui.areaText.textContent = 'エリア1: SASUKE浮島渡り - タイミングよく飛べ！';
+      } else if (z > -54) {
+        ui.areaText.textContent = 'エリア2: そり立つ滑る坂 - 上スワイプで登り切れ！';
+      } else if (z > -84) {
+        ui.areaText.textContent = 'エリア3: 巨大振り子ハンマー - 潰されるな！';
+      } else if (z > -124) {
+        ui.areaText.textContent = 'エリア4: 暗い洞窟 - 転がる大玉を隠れ場所で避けろ！';
+      } else {
+        ui.areaText.textContent = 'エリア5: 洋館バトル - 目が光る巨大石像を倒せ！';
+      }
+    }
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const dt = Math.min(clock.getDelta(), 0.05);
+      const t = clock.elapsedTime;
+
+      if (state.running && !state.cleared) {
+        state.elapsed = (performance.now() - state.startTime) / 1000;
+        ui.timer.textContent = formatTime(state.elapsed);
+        updateAreaBanner();
+
+        if (state.attackCooldown > 0) state.attackCooldown -= dt;
+        if (state.attackAnimTimer > 0) state.attackAnimTimer -= dt;
+
+        // 1) 浮島ジャンプ演出中
+        if (state.islandJumpAnim) {
+          const a = state.islandJumpAnim;
+          a.t += dt / a.duration;
+          if (a.t >= 1) {
+            playerPos.copy(a.end);
+            state.islandJumpAnim = null;
+            state.checkpoint.copy(a.end).add(new THREE.Vector3(0, 1, 0));
+          } else {
+            playerPos.lerpVectors(a.start, a.end, a.t);
+            playerPos.y += Math.sin(a.t * Math.PI) * 3.2;
+          }
+        }
+        // 2) ペラペラ演出中
+        else if (state.flattened) {
+          state.flattenTimer -= dt;
+          // 紙のようにペラペラに潰す
+          playerGroup.scale.set(1.25, 1.25, 0.06);
+          // ひらひら〜っと波打ちながら後退
+          playerPos.x += (state.flattenVel.x + Math.sin(t * 9) * 2.2) * dt;
+          playerPos.z += state.flattenVel.z * dt;
+          playerPos.y = Math.max(state.checkpoint.y, playerPos.y + state.flattenVel.y * dt);
+          state.flattenVel.y -= 9.5 * dt;
+          state.flattenVel.z *= 0.96;
+          playerGroup.rotation.z = Math.sin(t * 10) * 0.65;
+          playerGroup.rotation.y += dt * 4.5;
+
+          if (state.flattenTimer <= 0) {
+            state.flattened = false;
+            playerGroup.scale.set(1, 1, 1);
+            playerGroup.rotation.set(0, playerYaw, 0);
+            sfx.inflate();
+            showToast('ポヨンッ！ 元に戻った！', 1100);
+          }
+        }
+        // 3) 滑る坂（スワイプミニゲーム）
+        else if (state.swipeActive) {
+          state.swipeProgress = Math.max(0, state.swipeProgress - dt * 0.22); // 止めると滑り落ちる
+          ui.swipeProgress.style.width = `${Math.round(state.swipeProgress * 100)}%`;
+          playerPos.z = THREE.MathUtils.lerp(rampZone.startZ, rampZone.endZ, state.swipeProgress);
+          playerPos.y = THREE.MathUtils.lerp(rampZone.startY, rampZone.endY, state.swipeProgress);
+          playerPos.x = THREE.MathUtils.lerp(playerPos.x, 0, dt * 6);
+          playerYaw = Math.PI;
+
+          if (state.swipeProgress >= 0.98) {
+            state.swipeActive = false;
+            ui.swipeUi.classList.add('hidden');
+            playerPos.set(0, 5.7, -53.5);
+            state.checkpoint.set(0, 6.2, -55);
+            sfx.clear();
+            showToast('滑る坂を登り切った！', 1400);
+          }
+        }
+        // 4) 通常移動 & 物理
+        else {
+          let mx = input.joyVec.x;
+          let mz = input.joyVec.y;
+          if (input.keys['KeyA'] || input.keys['ArrowLeft']) mx -= 1;
+          if (input.keys['KeyD'] || input.keys['ArrowRight']) mx += 1;
+          if (input.keys['KeyW'] || input.keys['ArrowUp']) mz -= 1;
+          if (input.keys['KeyS'] || input.keys['ArrowDown']) mz += 1;
+
+          const len = Math.hypot(mx, mz);
+          if (len > 0.1) {
+            mx /= Math.max(1, len);
+            mz /= Math.max(1, len);
+            const speed = 8.2;
+            playerPos.x += mx * speed * dt;
+            playerPos.z += mz * speed * dt;
+            playerYaw = Math.atan2(mx, mz);
+
+            // 歩行アニメーション
+            const walk = Math.sin(t * 14) * 0.65;
+            playerParts.legL.rotation.x = walk;
+            playerParts.legR.rotation.x = -walk;
+            playerParts.armL.rotation.x = -walk * 0.7;
+          } else {
+            playerParts.legL.rotation.x *= 0.85;
+            playerParts.legR.rotation.x *= 0.85;
+            playerParts.armL.rotation.x *= 0.85;
+          }
+
+          // 重力
+          playerVel.y -= 24 * dt;
+          playerPos.y += playerVel.y * dt;
+
+          // 足場判定
+          onGround = false;
+          let landedIsland = -1;
+          for (const p of platforms) {
+            if (
+              playerPos.x >= p.minX - 0.3 && playerPos.x <= p.maxX + 0.3 &&
+              playerPos.z >= p.minZ - 0.3 && playerPos.z <= p.maxZ + 0.3
+            ) {
+              if (playerPos.y >= p.topY - 0.8 && playerPos.y <= p.topY + 0.4 && playerVel.y <= 0) {
+                playerPos.y = p.topY;
+                playerVel.y = 0;
+                onGround = true;
+                if (p.isIsland) landedIsland = p.islandIdx;
+              }
+            }
+          }
+
+          // 浮島タイミングミニゲーム起動判定
+          if (landedIsland >= 0) {
+            state.currentIslandIdx = landedIsland;
+            if (!state.timingActive) {
+              state.timingActive = true;
+              ui.timingUi.classList.remove('hidden');
+            }
+          } else if (state.timingActive && onGround) {
+            state.timingActive = false;
+            ui.timingUi.classList.add('hidden');
+          }
+
+          // 滑る坂ゾーン突入判定
+          if (
+            playerPos.z <= rampZone.startZ + 0.5 && playerPos.z >= rampZone.startZ - 2.5 &&
+            Math.abs(playerPos.x) < 3.5 && playerPos.y < 2.0
+          ) {
+            state.swipeActive = true;
+            state.swipeProgress = 0.08;
+            ui.swipeUi.classList.remove('hidden');
+          }
+
+          // 池ポチャ / 落下リスポーン
+          if (playerPos.y < -1.2) {
+            sfx.splash();
+            spawnParticles(playerPos.clone(), 0x38bdf8, 16, 5);
+            playerPos.copy(state.checkpoint);
+            playerVel.set(0, 0, 0);
+            showToast('池ポチャ！ やり直し！', 1100);
+          }
+
+          // 洞窟チェックポイント更新
+          if (playerPos.z < -85 && state.checkpoint.z > -84) {
+            state.checkpoint.set(0, 6.2, -85);
+          }
+          if (playerPos.z < -125 && state.checkpoint.z > -124) {
+            state.checkpoint.set(0, 6.2, -126);
+          }
+        }
+
+        // タイミングカーソル更新
+        if (state.timingActive) {
+          state.timingPos += state.timingDir * dt * 1.15;
+          if (state.timingPos >= 1) { state.timingPos = 1; state.timingDir = -1; }
+          if (state.timingPos <= 0) { state.timingPos = 0; state.timingDir = 1; }
+          ui.timingCursor.style.left = `${state.timingPos * 94}%`;
+        }
+
+        // 右手の攻撃アニメーション
+        if (state.attackAnimTimer > 0) {
+          playerParts.armR.rotation.x = -Math.PI * 0.75 * Math.sin((state.attackAnimTimer / 0.22) * Math.PI);
+        } else {
+          playerParts.armR.rotation.x = state.heldObj ? -Math.PI * 0.85 : 0;
+        }
+
+        // 持っている木箱・岩を頭上に固定
+        if (state.heldObj) {
+          state.heldObj.mesh.position.set(playerPos.x, playerPos.y + 2.75, playerPos.z);
+        }
+
+        // 振り子ハンマー更新 & 当たり判定
+        hammers.forEach((h) => {
+          const angle = Math.sin(t * h.speed + h.phase) * 0.85;
+          h.pivot.rotation.z = angle;
+          const headWorld = new THREE.Vector3();
+          h.head.getWorldPosition(headWorld);
+          if (!state.flattened && headWorld.distanceTo(playerPos.clone().add(new THREE.Vector3(0, 1.2, 0))) < 2.0) {
+            triggerFlatten(6.5);
+          }
+        });
+
+        // 洞窟の大玉スポーン & 転がり更新
+        if (playerPos.z < -80 && playerPos.z > -126) {
+          boulderSpawnTimer -= dt;
+          if (boulderSpawnTimer <= 0) {
+            spawnBoulder();
+            boulderSpawnTimer = 3.6;
+          }
+        }
+        boulders.forEach((b) => {
+          if (!b.active) return;
+          b.mesh.position.z += b.speed * dt;
+          b.mesh.rotation.x += dt * 4.5;
+          if (b.mesh.position.z > -82) {
+            b.active = false;
+            scene.remove(b.mesh);
+          } else if (!state.flattened && b.mesh.position.distanceTo(playerPos.clone().add(new THREE.Vector3(0, 1.2, 0))) < 2.35) {
+            triggerFlatten(8.5);
+          }
+        });
+
+        // 敵AI & 当たり判定
+        enemies.forEach((e) => {
+          if (!e.alive) return;
+          if (e.hitFlash > 0) {
+            e.hitFlash -= dt;
+            e.mesh.scale.setScalar(1.12);
+          } else {
+            e.mesh.scale.setScalar(1.0);
+          }
+          const dist = e.mesh.position.distanceTo(playerPos);
+          if (e.type === 'boss' && playerPos.z < -125) {
+            ui.bossHpWrap.classList.remove('hidden');
+            const pct = Math.max(0, Math.round((e.hp / e.maxHp) * 100));
+            ui.bossHpBar.style.width = `${pct}%`;
+            ui.bossHpText.textContent = `${pct}%`;
+          }
+          if (dist < 14 && dist > (e.type === 'boss' ? 2.6 : 1.5)) {
+            const dir = playerPos.clone().sub(e.mesh.position);
+            dir.y = 0;
+            dir.normalize();
+            e.mesh.position.addScaledVector(dir, e.speed * dt);
+            e.mesh.rotation.y = Math.atan2(dir.x, dir.z);
+          }
+          if (dist < (e.type === 'boss' ? 2.8 : 1.6)) {
+            e.attackTimer -= dt;
+            if (e.attackTimer <= 0) {
+              e.attackTimer = 1.2;
+              damagePlayer(e.type === 'boss' ? 14 : 8);
+              sfx.hit();
+            }
+          }
+        });
+
+        // 弾・投げたオブジェクト更新
+        for (let i = projectiles.length - 1; i >= 0; i--) {
+          const pr = projectiles[i];
+          pr.life -= dt;
+          pr.mesh.position.addScaledVector(pr.vel, dt);
+          if (pr.type === 'thrown') pr.vel.y -= 18 * dt;
+
+          let hit = false;
+          // 敵への命中
+          enemies.forEach((e) => {
+            if (!e.alive || hit) return;
+            const r = e.type === 'boss' ? 2.6 : 1.4;
+            if (pr.mesh.position.distanceTo(e.mesh.position.clone().add(new THREE.Vector3(0, 1.5, 0))) < r) {
+              damageEnemy(e, pr.type === 'rocket' ? 75 : 40);
+              hit = true;
+            }
+          });
+          // バズーカで大玉破壊！
+          if (pr.type === 'rocket') {
+            boulders.forEach((b) => {
+              if (!b.active || hit) return;
+              if (pr.mesh.position.distanceTo(b.mesh.position) < 2.6) {
+                b.active = false;
+                scene.remove(b.mesh);
+                hit = true;
+                showToast('バズーカで大玉を粉砕！', 1400);
+              }
+            });
+          }
+
+          if (hit || pr.life <= 0) {
+            if (pr.type === 'rocket') {
+              sfx.explosion();
+              spawnParticles(pr.mesh.position.clone(), 0xf97316, 20, 7);
+              scene.remove(pr.mesh);
+            } else {
+              spawnParticles(pr.mesh.position.clone(), 0xa16207, 10, 4);
+              pr.mesh.visible = false;
+            }
+            projectiles.splice(i, 1);
+          }
+        }
+
+        // ネジ獲得
+        screwItems.forEach((s) => {
+          if (s.collected) return;
+          s.mesh.rotation.y += dt * 3;
+          if (s.mesh.position.distanceTo(playerPos.clone().add(new THREE.Vector3(0, 1, 0))) < 1.6) {
+            s.collected = true;
+            s.mesh.visible = false;
+            state.screws++;
+            ui.screwCount.textContent = String(state.screws);
+            sfx.screw();
+          }
+        });
+
+        // ゴールゲート判定
+        if (state.bossDefeated && goalGate.visible && playerPos.z < -158.5 && Math.abs(playerPos.x) < 4) {
+          state.cleared = true;
+          sfx.clear();
+          ui.clearTimeText.textContent = formatTime(state.elapsed);
+          ui.clearScrewText.textContent = `${state.screws}個`;
+          ui.clearScreen.classList.remove('hidden');
+        }
+      }
+
+      // パーティクル更新
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const pt = particles[i];
+        pt.life -= dt;
+        pt.vel.y -= 15 * dt;
+        pt.mesh.position.addScaledVector(pt.vel, dt);
+        pt.mesh.scale.setScalar(Math.max(0.01, pt.life * 1.4));
+        if (pt.life <= 0) {
+          scene.remove(pt.mesh);
+          particles.splice(i, 1);
+        }
+      }
+
+      // プレイヤー位置・回転・ライト反映
+      playerGroup.position.copy(playerPos);
+      if (!state.flattened) {
+        playerGroup.rotation.y = playerYaw;
+      }
+      if (state.playerLight) {
+        state.playerLight.position.set(playerPos.x, playerPos.y + 3.2, playerPos.z + 1.5);
+      }
+
+      // 3人称カメラ追従（背中越し）
+      const desiredCam = new THREE.Vector3(playerPos.x * 0.75, playerPos.y + 5.2, playerPos.z + 9.2);
+      camera.position.lerp(desiredCam, 0.12);
+      camera.lookAt(playerPos.x * 0.6, playerPos.y + 1.6, playerPos.z - 4.5);
+
+      renderer.render(scene, camera);
+    }
+
+    window.onload = function () {
+      initThree();
+      setupInputs();
+      animate();
+    };
+  </script>
+</body>
+</html>

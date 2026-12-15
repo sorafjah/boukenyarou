@@ -126,6 +126,8 @@ const ISL = [
 ];
 const islandTop = (i, t) => V(0, 0, ISL[i].z).add(ISL[i].off(t));
 function buildIslands() {
+  chargeRing = new THREE.Mesh(new THREE.RingGeometry(0.7, 0.95, 32), new THREE.MeshBasicMaterial({ color: 0xffe066, transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false }));
+  chargeRing.rotation.x = -Math.PI / 2; chargeRing.visible = false; scene.add(chargeRing);
   for (const isl of ISL) {
     if (isl.pad) { const g = pad(6, 5); g.position.set(0, 0, isl.z); isl.mesh = g; continue; }
     isl.mesh = islandMesh(isl.r);
@@ -134,7 +136,7 @@ function buildIslands() {
 }
 // 島の上での立ち位置（自分でスティックで うごく）
 const off = { x: 0, z: 0 };
-const REACH = 2.7;   // 島の ふちから これぐらい ちかければ のりうつれる
+let REACH = 3.6;   // 島の ふちから これぐらい ちかければ のりうつれる（ながおしで 大ジャンプ）
 const islandR = i => (ISL[i].pad ? 2.6 : ISL[i].r);
 function pickTarget(dx, dz) {
   let best = -1, bs = -9;
@@ -149,18 +151,19 @@ function pickTarget(dx, dz) {
   }
   return best;
 }
-function doJump() {
+function doJump(long = false) {
+  REACH = long ? 7.0 : 4.3;
   const mv = moveVector(); const hasDir = mv.m > 0.25;
   const dx = hasDir ? mv.x / mv.m : -Math.sin(P.facing), dz = hasDir ? mv.z / mv.m : -Math.cos(P.facing);
   const j = pickTarget(dx, dz);
   sfx.jump();
   if (j >= 0) {
     const lx = -dx * Math.min(0.6, islandR(j) * 0.4), lz = -dz * Math.min(0.6, islandR(j) * 0.4);
-    startFlight(() => islandTop(j, clock).add(V(lx, 0, lz)), JUMP_T, 1.6, () => { off.x = lx; off.z = lz; landIsland(j); });
+    startFlight(() => islandTop(j, clock).add(V(lx, 0, lz)), long ? 0.75 : JUMP_T, long ? 2.4 : 1.6, () => { off.x = lx; off.z = lz; landIsland(j); });
   } else if (hasDir) {
     // とおすぎて とどかない：みじかく とぶだけ。島の上なら おりる、水の上なら ザブーン
-    const tgt = P.pos.clone().add(V(dx * 2.3, 0, dz * 2.3));
-    startFlight(() => tgt, 0.5, 1.0, () => {
+    const far = long ? 5.5 : 3.6; const tgt = P.pos.clone().add(V(dx * far, 0, dz * far));
+    startFlight(() => tgt, long ? 0.7 : 0.5, long ? 1.6 : 1.0, () => {
       for (let i = 0; i < ISL.length; i++) {
         const c = islandTop(i, clock);
         if (Math.hypot(c.x - P.pos.x, c.z - P.pos.z) < islandR(i) + 0.15 && c.y > -0.3) { off.x = P.pos.x - c.x; off.z = P.pos.z - c.z; if (i !== cur) landIsland(i); else P.pose = 'stand'; return; }
@@ -258,7 +261,7 @@ let buzzer;
 
 // ============ 台本の動き ============
 let phase = 'islands';
-let prevJump = false;
+let prevJump = false, chargeT = 0, chargeFull = false, chargeRing;
 let cur = 0, lastSafe = 0;
 let flight = null;    // { from, target(), T, t, h, onEnd, pose }
 let slope = { cp: 0, s: 0, v: 0, lane: 1, x: 0, spawnT: 2.5, warnLane: -1, warnT: 0 };
@@ -290,8 +293,7 @@ function onTap() {
       // 台からロープへ
       const r = ropes[0];
       sfx.jump();
-      if (grabGood(0)) startFlight(() => handlePos(r, clock).add(V(0, -2.25, 0)), 0.32, 0.4, () => grab(0));
-      else { const hp = handlePos(r, clock); startFlight(() => V(0, WATER_Y - 0.4, Math.min(hp.z, P.pos.z - 2.5)), 1.0, 1.2, () => fall(10)); }
+      startFlight(() => handlePos(r, clock).add(V(0, -2.25, 0)), 0.5, 0.8, () => grab(0));
     } else {
       // ロープからはなす
       const r = ropes[hang]; const t = clock;
@@ -340,7 +342,7 @@ function grabGood(i) {
   return hp.distanceTo(P.pos) < 3.6;
 }
 function releaseGood(r, t) {
-  return ropeAng(r, t) > 0.05;
+  return ropeAng(r, t) > -0.2;
 }
 function grab(i) {
   hang = i; P.pose = 'hang'; P.poseT = 0; sfx.grabRope();
@@ -373,7 +375,7 @@ function onRespawn() {
     P.pos.copy(slopePos(slope.cp, 0)); P.pose = 'stand';
   } else if (phase === 'ropes') {
     P.pos.set(0, TOP_Y, TOP_Z - 1.6); P.pose = 'stand';
-    showHint('ロープが ちかくに きたら タップで つかまる！');
+    showHint('タップで ロープに とびつけ！ まえに ふれたら タップで はなす');
   }
   P.facing = 0;
 }
@@ -411,7 +413,14 @@ function update(dt, t, playing) {
     if (ol > R) { off.x *= R / ol; off.z *= R / ol; }
     P.pos.copy(islandTop(cur, t)); P.pos.x += off.x; P.pos.z += off.z;
     if (mv.m > 0.2) { let dy = Math.atan2(-mv.x, -mv.z) - P.facing; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); P.facing += dy * Math.min(1, dt * 14); P.pose = 'run'; } else P.pose = 'stand';
-    if (input.jump && !prevJump) doJump();
+    // おす→はなすで ジャンプ。ながおし(0.35秒)で 大ジャンプ
+    if (input.jump && !prevJump) chargeT = 0;
+    if (input.jump) { chargeT += dt; }
+    const ch = input.jump ? Math.min(1, chargeT / 0.35) : 0;
+    chargeRing.visible = ch > 0.05; chargeRing.position.set(P.pos.x, P.pos.y + 0.06, P.pos.z);
+    chargeRing.scale.setScalar(0.4 + ch * 0.9); chargeRing.material.color.setHex(ch >= 1 ? 0xff7a1a : 0xffe066);
+    if (ch >= 1 && !chargeFull) { chargeFull = true; sfx.check(); }
+    if (!input.jump && prevJump) { doJump(chargeT >= 0.35); chargeT = 0; chargeFull = false; chargeRing.visible = false; }
     prevJump = !!input.jump;
     if (P.pos.y < -0.7) fall(10);
   } else if (phase === 'slope') {
@@ -454,13 +463,13 @@ function enterRopes() {
   phase = 'ropes'; setPhaseMode(); P.pose = 'stand';
   setCheckpoint(V(0, TOP_Y, TOP_Z - 1.6));
   showMsg('エリア3 ターザンロープ！', 1.8);
-  showHint('ロープが ちかくに きたら タップで つかまる！');
+  showHint('タップで ロープに とびつけ！ まえに ふれたら タップで はなす');
 }
 
 // ============ はじまり ============
 start({
   id: 'challenge', name: 'チャレンジ', controls: 'action', noWeapon: true, next: 'tanken.html',
-  how: 'スティックで しまの はしまで いって ジャンプ！<br>ゆれる しまは すぐ にげて。<br>さかは うえに スワイプを れんだ！ ロープは タップ！',
+  how: 'スティックで しまの はしまで いって ジャンプ！<br>ジャンプボタンを ながおしすると 大ジャンプ。<br>ゆれる しまは すぐ にげて。<br>さかは うえに スワイプを れんだ！ ロープは タップ！',
   build() {
     buildWorld(); buildCrowd(); buildIslands(); buildSlope(); buildRopes();
     // スタートの台
@@ -471,7 +480,7 @@ start({
     input.onTap = onTap; input.onSwipe = onSwipe;
     setOnRespawn(onRespawn);
   },
-  onStart() { showMsg('エリア1 うきしま！', 1.8); setPhaseMode(); showHint('スティックで うごいて、はしっこから ジャンプ！ ゆれる島は すぐ にげて'); },
+  onStart() { showMsg('エリア1 うきしま！', 1.8); setPhaseMode(); showHint('ジャンプは おして はなす。ながおしで 大ジャンプ！ ゆれる島は すぐ にげて'); },
   update,
 });
 
@@ -483,5 +492,5 @@ window.__ch = {
     if (phase === 'ropes') return hang < 0 ? grabGood(0) : releaseGood(ropes[hang], clock);
     return false;
   },
-  tap: onTap, swipe: onSwipe, isl: j => islandTop(j, clock), get off() { return off; }, pick: pickTarget,
+  tap: onTap, swipe: onSwipe, isl: j => islandTop(j, clock), get off() { return off; }, pick: (dx, dz, long) => { const r = REACH; REACH = long ? 7.0 : 4.3; const j = pickTarget(dx, dz); REACH = r; return j; },
 };

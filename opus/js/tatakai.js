@@ -352,27 +352,69 @@ const BOSS_Z = -76;
 const boss = { hp: 24, max: 24, state: 'sleep', t: 0, next: 0, attack: 0, fists: [], eyesOn: 0, dead: false, alive: false };
 function buildBoss() {
   const g = new THREE.Group(); g.position.set(0, 0, BOSS_Z); g.rotation.y = Math.PI; scene.add(g); boss.g = g;
-  const S = (w, h, d) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), statueStone); m.castShadow = true; m.receiveShadow = true; return m; };
-  const base = S(9, 1.2, 5); base.position.y = 0.6; g.add(base);
-  for (const s of [-1, 1]) { const l = S(1.6, 3.2, 1.8); l.position.set(s * 1.3, 2.8, 0); g.add(l); }
-  const body = S(4.6, 3.6, 2.6); body.position.y = 6.2; g.add(body); boss.body = body;
-  const belt = S(4.8, 0.5, 2.8); belt.position.y = 4.6; g.add(belt);
-  for (const s of [-1, 1]) { const sh = S(1.6, 1.4, 1.8); sh.position.set(s * 3.1, 7.4, 0); g.add(sh); }
-  const head = new THREE.Group(); head.position.y = 9.1; g.add(head); boss.head = head;
-  const hm = S(2.6, 2.4, 2.2); hm.position.y = 1.1; head.add(hm);
-  const brow = S(2.8, 0.4, 0.5); brow.position.set(0, 1.7, -1.1); head.add(brow);
-  const nose = S(0.5, 0.9, 0.5); nose.position.set(0, 0.9, -1.25); head.add(nose);
-  const mouth = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.2, 0.1), new THREE.MeshBasicMaterial({ color: 0x111111 })); mouth.position.set(0, 0.25, -1.12); head.add(mouth);
+  const darkStone = new THREE.MeshStandardMaterial({ map: TEX.rock('#7d776b', ['#6f695e', '#8a8478', '#746e63']), roughness: 1, flatShading: true, emissive: 0x0e0c12 });
+  const moss = new THREE.MeshStandardMaterial({ color: 0x4f7a34, roughness: 1, flatShading: true });
+  const crack = new THREE.MeshBasicMaterial({ color: 0x2a2620 });
+  const rune = new THREE.MeshBasicMaterial({ color: 0xff7a2a });
+  boss.runeMat = rune;
+  const S = (w, h, d, mat = statueStone, parent = g, x = 0, y = 0, z = 0) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.castShadow = true; m.receiveShadow = true; m.position.set(x, y, z); parent.add(m); return m; };
+  // 台座（2だん＋ふちどり）
+  S(10, 0.8, 6, darkStone, g, 0, 0.4, 0); S(9.2, 0.3, 5.4, statueStone, g, 0, 0.95, 0); S(8.4, 0.5, 4.8, darkStone, g, 0, 1.35, 0);
+  for (const x of [-3.6, -1.2, 1.2, 3.6]) S(0.25, 0.5, 0.1, crack, g, x, 0.45, -3.02);
+  // あし（ひざ・すね・足）
+  for (const sd of [-1, 1]) {
+    S(1.9, 0.6, 2.4, darkStone, g, sd * 1.4, 1.9, -0.3);        // 足
+    S(1.5, 1.8, 1.6, statueStone, g, sd * 1.4, 3.0, 0);         // すね
+    S(1.7, 0.7, 1.8, darkStone, g, sd * 1.4, 3.95, -0.1);       // ひざ
+    S(1.6, 1.0, 1.6, statueStone, g, sd * 1.35, 4.6, 0);        // もも
+  }
+  // こしみの・ベルト
+  S(4.9, 0.6, 2.9, darkStone, g, 0, 5.3, 0);
+  S(1.0, 0.8, 0.2, MAT.gold, g, 0, 5.3, -1.5);
+  S(1.6, 1.6, 0.25, statueStone, g, 0, 4.5, -1.35).rotation.x = 0.12;
+  // むね（下が せまい）
+  const body = S(4.4, 2.6, 2.6, statueStone, g, 0, 6.9, 0); boss.body = body;
+  S(5.0, 1.4, 2.9, statueStone, g, 0, 8.4, 0);
+  S(3.2, 2.2, 0.3, darkStone, g, 0, 7.4, -1.35);                 // むね当て
+  // むねの 光る もんしょう（ひしがた＋まんなかの 玉）
+  for (const [x, y, r] of [[-0.42, 7.82, 1], [0.42, 7.82, -1], [-0.42, 6.98, -1], [0.42, 6.98, 1]]) S(1.15, 0.2, 0.08, rune, g, x, y, -1.56).rotation.z = r * Math.PI / 4;
+  S(0.42, 0.42, 0.1, rune, g, 0, 7.4, -1.58).rotation.z = Math.PI / 4;
+  S(0.12, 1.6, 0.06, crack, g, -1.6, 6.8, -1.32).rotation.z = 0.4;
+  // かた（2まいの よろい）・うで（ひじまで）
+  for (const sd of [-1, 1]) {
+    S(2.0, 1.2, 2.2, statueStone, g, sd * 3.1, 8.6, 0);
+    S(2.3, 0.5, 2.5, darkStone, g, sd * 3.2, 9.3, 0).rotation.z = -sd * 0.18;
+    S(1.2, 2.2, 1.2, statueStone, g, sd * 3.2, 7.1, 0);           // 上うで
+    S(1.4, 0.6, 1.4, darkStone, g, sd * 3.2, 5.9, 0);             // ひじ
+    S(1.0, 0.25, 1.0, moss, g, sd * 3.2, 9.6, 0.3);
+  }
+  // くび・あたま
+  S(1.4, 0.7, 1.4, darkStone, g, 0, 9.4, 0);
+  const head = new THREE.Group(); head.position.y = 9.7; g.add(head); boss.head = head;
+  S(2.6, 2.4, 2.4, statueStone, head, 0, 1.2, 0);
+  S(2.9, 0.5, 2.7, darkStone, head, 0, 2.55, 0);                     // かぶと
+  S(0.45, 1.1, 2.4, darkStone, head, 0, 3.1, 0.1);                    // とさか
+  for (const sd of [-1, 1]) { const h = S(0.35, 1.3, 0.35, darkStone, head, sd * 1.55, 2.9, 0.2); h.rotation.z = -sd * 0.5; S(0.3, 0.9, 0.7, statueStone, head, sd * 1.4, 1.3, 0.1); }
+  S(2.8, 0.45, 0.6, darkStone, head, 0, 1.75, -1.15).rotation.x = -0.2;   // まゆ
+  for (const sd of [-1, 1]) S(0.8, 0.55, 0.2, crack, head, sd * 0.6, 1.35, -1.13);   // 目のくぼみ
+  S(0.5, 0.9, 0.55, statueStone, head, 0, 0.95, -1.35);                // はな
+  S(1.5, 0.22, 0.12, crack, head, 0, 0.35, -1.21);                     // くち
+  // ひげ（だんだん せまく）
+  S(2.2, 0.5, 0.6, darkStone, head, 0, 0.0, -1.0); S(1.6, 0.5, 0.55, darkStone, head, 0, -0.45, -0.95); S(0.9, 0.5, 0.5, darkStone, head, 0, -0.9, -0.9);
+  S(1.2, 0.2, 1.0, moss, head, -0.4, 2.85, 0.4);
+  // こけ
+  for (const [x, y, z, w, d] of [[-3.5, 1.62, -1.5, 1.6, 1.2], [2.6, 1.62, 1.2, 1.4, 1.4], [-1.4, 2.2, -1.1, 1.0, 0.8], [1.5, 9.12, -0.6, 1.2, 0.9]]) S(w, 0.15, d, moss, g, x, y, z);
   boss.eyeMat = new THREE.MeshBasicMaterial({ color: 0xff5a1a });
   boss.eyes = [];
-  for (const s of [-1, 1]) { const e = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.32, 0.12), boss.eyeMat); e.position.set(s * 0.6, 1.35, -1.12); head.add(e); boss.eyes.push(e); }
+  for (const sd of [-1, 1]) { const e = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.28, 0.12), boss.eyeMat); e.position.set(sd * 0.6, 1.35, -1.25); head.add(e); boss.eyes.push(e); }
   boss.eyeLight = new THREE.PointLight(0xff5a1a, 0, 18, 1.3); boss.eyeLight.position.set(0, 1.4, -2); head.add(boss.eyeLight);
   // こぶし
   for (const s of [-1, 1]) {
     const f = new THREE.Group();
-    const fist = S(1.9, 1.6, 1.9); f.add(fist);
+    const fist = S(1.9, 1.6, 1.9, statueStone, f); for (let i = 0; i < 4; i++) S(0.42, 0.4, 0.5, darkStone, f, -0.7 + i * 0.47, -0.2, -1.1);
+    S(2.1, 0.4, 2.1, darkStone, f, 0, 0.9, 0);
     const glow = new THREE.Mesh(new THREE.BoxGeometry(2.0, 1.7, 2.0), new THREE.MeshBasicMaterial({ color: 0xffa030, transparent: true, opacity: 0, depthWrite: false })); f.add(glow);
-    const arm = S(1.1, 3.5, 1.1); arm.position.y = 2.4; f.add(arm);
+    S(1.1, 3.5, 1.1, statueStone, f, 0, 2.6, 0);
     scene.add(f);
     const home = V(s * 4.2, 4.2, BOSS_Z - 0.5);
     f.position.copy(home);
@@ -382,15 +424,23 @@ function buildBoss() {
     fo.tg = addTarget({ active: () => fo.state === 'stuck' && boss.alive, center: () => fo.g.position.clone(), radius: 1.3, tall: 1.8, aim: false, hit: (d, fr, how) => { damageBoss(how === 'throw' ? 1 : d); fo.glow.material.opacity = 0.9; return true; } });
     boss.fists.push(fo);
   }
-  boss.eyeTarget = addTarget({ active: () => boss.alive, melee: false, center: () => boss.head.localToWorld(V(0, 1.35, -1.2)), radius: 1.2, aim: true,
+  boss.eyeTarget = addTarget({ active: () => boss.alive, melee: false, center: () => boss.head.localToWorld(V(0, 1.35, -1.3)), radius: 1.2, aim: true,
     hit: (d, fr, how) => { if (how !== 'boom' && how !== 'throw') return false; damageBoss(how === 'boom' ? 2 : 1); return true; } });
   // からだの当たり判定
   const o = new THREE.Object3D(); o.position.set(0, 4, BOSS_Z); addSolid(o, 9, 8, 5, { kind: 'wall' });
   // ビーム・しょうげきは
-  boss.beam = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.5, 30), new THREE.MeshBasicMaterial({ color: 0xff3a1a }));
-  boss.beamCore = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.2, 30.2), new THREE.MeshBasicMaterial({ color: 0xfff0a0 }));
-  boss.beam.add(boss.beamCore); boss.beam.visible = false; scene.add(boss.beam);
-  boss.ring = new THREE.Mesh(new THREE.TorusGeometry(1, 0.22, 8, 48), new THREE.MeshBasicMaterial({ color: 0xa0d0ff }));
+  boss.beams = [];
+  for (let i = 0; i < 2; i++) {
+    const bm = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.22, 1, 10, 1, true), new THREE.MeshBasicMaterial({ color: 0xff3a1a, transparent: true, opacity: 0.85, depthWrite: false }));
+    const core = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 1, 8, 1, true), new THREE.MeshBasicMaterial({ color: 0xfff0a0 }));
+    bm.add(core); bm.visible = false; scene.add(bm); boss.beams.push(bm);
+  }
+  boss.beam = { set visible(v) { for (const b of boss.beams) b.visible = v; boss.beamSpot.visible = v; } };
+  boss.beamSpot = new THREE.Mesh(new THREE.CircleGeometry(1.0, 24), new THREE.MeshBasicMaterial({ color: 0xffb040, transparent: true, opacity: 0.8, depthWrite: false }));
+  boss.beamSpot.rotation.x = -Math.PI / 2; boss.beamSpot.visible = false; scene.add(boss.beamSpot);
+  boss.beamLine = new THREE.Mesh(new THREE.PlaneGeometry(24, 1.6), new THREE.MeshBasicMaterial({ color: 0xff2a1a, transparent: true, opacity: 0.35, depthWrite: false }));
+  boss.beamLine.rotation.x = -Math.PI / 2; boss.beamLine.visible = false; scene.add(boss.beamLine);
+  boss.ring = new THREE.Mesh(new THREE.TorusGeometry(1, 0.28, 8, 48), new THREE.MeshBasicMaterial({ color: 0xd8c090, transparent: true, opacity: 0.85 }));
   boss.ring.rotation.x = Math.PI / 2; boss.ring.visible = false; scene.add(boss.ring);
 }
 function damageBoss(d) {
@@ -402,7 +452,7 @@ function damageBoss(d) {
 }
 function bossDie() {
   boss.alive = false; boss.state = 'dying'; boss.t = 0;
-  boss.beam.visible = false; boss.ring.visible = false;
+  boss.beam.visible = false; boss.beamLine.visible = false; boss.ring.visible = false;
   for (const f of boss.fists) f.marker.visible = false;
   sfx.boom(); setTimeout(() => sfx.crumble(), 300); setTimeout(() => sfx.boom(), 700);
   showMsg('やったー！ 石像を たおした！', 2.5);
@@ -439,7 +489,7 @@ function updateBoss(dt, t) {
   // こぶしは いつも動く
   for (const f of boss.fists) {
     f.glow.material.opacity = Math.max(0, f.glow.material.opacity - dt * 3);
-    if (f.state === 'rest') { f.g.position.lerp(f.home.clone().add(V(0, Math.sin(t * 2 + f.side) * 0.3, 0)), Math.min(1, dt * 3)); }
+    if (f.state === 'rest') { f.g.position.lerp(f.home.clone().add(V(0, Math.sin(t * 2 + f.side) * 0.3 + (boss.jumpY || 0), 0)), Math.min(1, dt * (boss.jumpY ? 12 : 3))); }
     else if (f.state === 'lift') {
       f.t += dt; const k = Math.min(1, f.t / 1.0);
       const above = f.target.clone().setY(7.5);
@@ -481,7 +531,7 @@ function updateBoss(dt, t) {
     return;
   }
   // 頭は主人公を見る
-  boss.head.rotation.y = lerp(boss.head.rotation.y, clamp(P.pos.x * 0.05, -0.5, 0.5), dt * 3);
+  if (boss.state !== 'beam') boss.head.rotation.y = lerp(boss.head.rotation.y, clamp(P.pos.x * 0.05, -0.5, 0.5), dt * 3);
   boss.eyeLight.intensity = 6 + Math.sin(t * 5) * 2;
   if (boss.state === 'wake') {
     boss.t += dt; boss.g.position.x = Math.sin(t * 40) * 0.05 * (1 - boss.t / 2);
@@ -493,26 +543,47 @@ function updateBoss(dt, t) {
     if (boss.next <= 0 && P.state === 'normal') startAttack();
   } else if (boss.state === 'beamCharge') {
     boss.t += dt;
+    if (boss.t < dt * 1.5) { boss.beamZ = clamp(P.pos.z, -70, -53); boss.beamDir = Math.random() < 0.5 ? 1 : -1; }
     boss.eyeLight.intensity = 10 + boss.t * 25; boss.eyeMat.color.setHex(Math.floor(t * 16) % 2 ? 0xffffff : 0xff5a1a);
+    boss.beamLine.visible = true; boss.beamLine.position.set(0, 0.04, boss.beamZ); boss.beamLine.material.opacity = 0.2 + Math.sin(t * 18) * 0.15;
     if (boss.t > 1.2) {
       boss.state = 'beam'; boss.t = 0; sfx.beam();
-      boss.beamDir = Math.random() < 0.5 ? 1 : -1;
-      showMsg('ジャンプで よけろ！', 1);
+      showMsg('ビーム！ まえか うしろに にげろ！', 1.2);
     }
   } else if (boss.state === 'beam') {
-    // 目からの ビームが 左右に はらう（床すれすれ）
+    // 目から でた ビームが 床を 左右に なぞる
     boss.t += dt; const dur = fast ? 1.5 : 1.9; const k = boss.t / dur;
     const x = boss.beamDir * lerp(-11, 11, k);
-    boss.beam.visible = true; boss.beam.position.set(x, 0.55, -61.5); boss.beam.scale.set(1 + Math.sin(t * 50) * 0.2, 1, 1);
-    if (Math.random() < 0.6) burst(V(x, 0.2, rand(-70, -53)), 'fire', 1, 2, 0.15, { life: 0.3, g: -2 });
-    if (P.state === 'normal' && Math.abs(P.pos.x - x) < 0.6 && P.pos.y < 0.9 && P.pos.z > -76 && P.pos.z < -47) hurt(15, V(x, 0, P.pos.z));
-    if (k >= 1) { boss.beam.visible = false; boss.state = 'idle'; boss.next = fast ? 1.2 : 1.8; }
+    const hit = V(x, 0.05, boss.beamZ);
+    boss.head.rotation.y = clamp(-x * 0.04, -0.5, 0.5);
+    boss.head.updateMatrixWorld(true);
+    boss.eyes.forEach((e, i) => {
+      const from = e.getWorldPosition(new THREE.Vector3());
+      const to = hit.clone().add(V((i - 0.5) * 0.5, 0, 0));
+      const d = to.clone().sub(from), L = d.length();
+      const bm = boss.beams[i]; bm.visible = true;
+      bm.position.copy(from).addScaledVector(d, 0.5);
+      bm.quaternion.setFromUnitVectors(V(0, 1, 0), d.normalize());
+      bm.scale.set(1 + Math.sin(t * 50 + i) * 0.25, L, 1 + Math.sin(t * 50 + i) * 0.25);
+    });
+    boss.beamSpot.visible = true; boss.beamSpot.position.copy(hit); boss.beamSpot.scale.setScalar(1 + Math.sin(t * 40) * 0.2);
+    if (Math.random() < 0.8) burst(hit.clone().setY(0.2), 'fire', 2, 3, 0.18, { life: 0.4, g: -2 });
+    if (P.state === 'normal' && Math.abs(P.pos.x - x) < 0.9 && Math.abs(P.pos.z - boss.beamZ) < 1.3 && P.pos.y < 0.9) hurt(15, V(x, 0, P.pos.z));
+    if (k >= 1) { boss.beam.visible = false; boss.beamLine.visible = false; boss.state = 'idle'; boss.next = fast ? 1.2 : 1.8; }
   } else if (boss.state === 'stompCharge') {
-    boss.t += dt; boss.g.position.y = Math.min(1.2, boss.t * 1.5); boss.g.position.x = Math.sin(t * 30) * 0.06;
-    if (boss.t > 0.9) { boss.state = 'stomp'; boss.t = 0; boss.g.position.set(0, 0, BOSS_Z); sfx.stomp(); addShake(0.5); burst(V(0, 0.3, BOSS_Z + 3), 'dust', 20, 7, 0.45, { up: 0.3 }); boss.ringR = 3; boss.ring.visible = true; boss.ringHit = false; showMsg('ジャンプで よけろ！', 1); }
+    // しゃがんで → その場で 大ジャンプ → ドスン！
+    boss.t += dt; const T1 = 0.45, T2 = 1.05, T3 = 1.35;
+    let y = 0;
+    if (boss.t < T1) { y = -0.5 * Math.sin(boss.t / T1 * Math.PI / 2); boss.g.position.x = Math.sin(t * 30) * 0.06; }
+    else if (boss.t < T2) { const k = (boss.t - T1) / (T2 - T1); y = 5 * (1 - (1 - k) * (1 - k)); if (boss.t - dt < T1) { sfx.whoosh(); showMsg('とんだ！ おちたら ジャンプで よけろ！', 1.2); } }
+    else if (boss.t < T3) { const k = (boss.t - T2) / (T3 - T2); y = 5 * (1 - k * k); }
+    boss.g.position.y = y; boss.jumpY = Math.max(0, y);
+    if (boss.t >= T3) { boss.state = 'stomp'; boss.t = 0; boss.g.position.set(0, 0, BOSS_Z); boss.jumpY = 0; sfx.stomp(); addShake(0.6); burst(V(0, 0.3, BOSS_Z + 3), 'dust', 26, 8, 0.5, { up: 0.3 }); burst(V(0, 0.5, BOSS_Z + 3), 'stone', 10, 6, 0.3); boss.ringR = 3; boss.ring.visible = true; boss.ringHit = false; }
   } else if (boss.state === 'stomp') {
     boss.t += dt; boss.ringR += dt * (fast ? 11 : 9);
-    boss.ring.position.set(0, 0.3, BOSS_Z); boss.ring.scale.set(boss.ringR, boss.ringR, 1);
+    boss.ring.position.set(0, 0.3, BOSS_Z); boss.ring.scale.set(boss.ringR, boss.ringR, 1 + boss.t);
+    boss.ring.material.opacity = clamp(1.1 - boss.ringR / 30, 0.2, 0.85);
+    if (Math.random() < 0.7) { const a = Math.PI * rand(0.15, 0.85); burst(V(Math.cos(a) * boss.ringR, 0.3, BOSS_Z + Math.sin(a) * boss.ringR), 'dust', 2, 2, 0.35, { up: 0.6 }); }
     const d = Math.hypot(P.pos.x, P.pos.z - BOSS_Z);
     if (!boss.ringHit && P.state === 'normal' && Math.abs(d - boss.ringR) < 0.6 && P.pos.y < 0.7) { boss.ringHit = true; hurt(12, V(0, 0, BOSS_Z)); }
     if (boss.ringR > 30) { boss.ring.visible = false; boss.state = 'idle'; boss.next = fast ? 1.0 : 1.6; }
@@ -630,8 +701,8 @@ function update(dt, t, playing) {
 function onRespawn() {
   // ボス戦のとちゅうなら、こぶしを もどす
   for (const f of boss.fists) { if (f.state !== 'rest') { f.state = 'back'; f.t = 0; f.from.copy(f.g.position); f.marker.visible = false; } }
-  if (boss.state === 'beam' || boss.state === 'beamCharge') { boss.state = 'idle'; boss.beam.visible = false; boss.next = 2; }
-  if (boss.state === 'stomp' || boss.state === 'stompCharge') { boss.state = 'idle'; boss.ring.visible = false; boss.g.position.set(0, 0, BOSS_Z); boss.next = 2; }
+  if (boss.state === 'beam' || boss.state === 'beamCharge') { boss.state = 'idle'; boss.beam.visible = false; boss.beamLine.visible = false; boss.next = 2; }
+  if (boss.state === 'stomp' || boss.state === 'stompCharge') { boss.state = 'idle'; boss.ring.visible = false; boss.g.position.set(0, 0, BOSS_Z); boss.jumpY = 0; boss.next = 2; }
 }
 
 start({

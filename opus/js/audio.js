@@ -65,3 +65,47 @@ export const sfx = {
   bossHit() { tone(120, 0.3, 'square', 0.18, -60); noise(0.3, 0.3, 1200); },
   win() { [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.2, 'square', 0.1, 0, i * 0.13)); },
 };
+
+// ============ BGM（かんたんな ループ曲を その場で 合成） ============
+const SONGS = {
+  challenge: { bpm: 140, root: 261.6, bassType: 'triangle', leadType: 'square',
+    bass: [0, 12, 7, 12, 5, 17, 7, 19, 0, 12, 7, 12, 9, 21, 7, 19],
+    lead: [12, null, 16, 19, 21, null, 19, 16, 17, null, 16, 14, 12, null, null, null, 12, null, 16, 19, 24, null, 21, 19, 17, 16, 14, 16, 12, null, null, null] },
+  tanken: { bpm: 84, root: 110, bassType: 'sine', leadType: 'triangle', drip: true,
+    bass: [0, null, 0, 7, 3, null, 3, 10, 0, null, 0, 7, -2, null, 5, 3],
+    lead: [12, null, null, 15, 14, null, 10, null, 12, null, null, null, 7, null, null, null, 15, null, 17, 15, 14, null, 10, null, 12, null, null, null, null, null, null, null] },
+  tatakai: { bpm: 118, root: 146.8, bassType: 'sawtooth', leadType: 'square',
+    bass: [0, 0, 12, 0, 1, 1, 13, 1, 0, 0, 12, 0, -2, -2, 10, -2],
+    lead: [12, 15, 19, 15, 13, 16, 19, 16, 12, 15, 19, 24, 22, 19, 17, 15, 12, null, 15, null, 13, null, 10, null, 12, null, null, null, 7, 10, 11, null] },
+};
+let bgmTimer = null, bgmStep = 0, bgmNext = 0, bgmSong = null, bgmGain = null;
+function note(freq, at, dur, type, vol) {
+  const o = ctx.createOscillator(), g = ctx.createGain();
+  o.type = type; o.frequency.setValueAtTime(freq, at);
+  g.gain.setValueAtTime(0.0001, at); g.gain.linearRampToValueAtTime(vol, at + 0.01); g.gain.exponentialRampToValueAtTime(0.0005, at + dur);
+  o.connect(g).connect(bgmGain); o.start(at); o.stop(at + dur + 0.05);
+}
+export const bgm = {
+  play(name) {
+    if (!ctx || !SONGS[name]) return;
+    this.stop();
+    bgmSong = SONGS[name]; bgmStep = 0; bgmNext = ctx.currentTime + 0.1;
+    bgmGain = ctx.createGain(); bgmGain.gain.value = 0.5; bgmGain.connect(ctx.destination);
+    bgmTimer = setInterval(() => {
+      if (!ctx || !bgmSong) return;
+      const s = bgmSong, st = 60 / s.bpm / 2;
+      while (bgmNext < ctx.currentTime + 0.25) {
+        const b = s.bass[bgmStep % s.bass.length];
+        if (b != null && bgmStep % 1 === 0) note(s.root / 2 * Math.pow(2, b / 12), bgmNext, st * 0.9, s.bassType, s.bassType === 'sawtooth' ? 0.035 : 0.09);
+        const l = s.lead[bgmStep % s.lead.length];
+        if (l != null) note(s.root * Math.pow(2, l / 12), bgmNext, st * 1.6, s.leadType, s.leadType === 'square' ? 0.028 : 0.06);
+        if (s.drip && Math.random() < 0.06) { const o = ctx.createOscillator(), g = ctx.createGain(); const f = 1400 + Math.random() * 900; o.type = 'sine'; o.frequency.setValueAtTime(f, bgmNext); o.frequency.exponentialRampToValueAtTime(f * 0.45, bgmNext + 0.12); g.gain.setValueAtTime(0.05, bgmNext); g.gain.exponentialRampToValueAtTime(0.0005, bgmNext + 0.2); o.connect(g).connect(bgmGain); o.start(bgmNext); o.stop(bgmNext + 0.25); }
+        bgmNext += st; bgmStep++;
+      }
+    }, 80);
+  },
+  setFast(on) { if (bgmSong) bgmSong.bpm = on ? bgmSong.baseBpm * 1.25 : bgmSong.baseBpm; },
+  duck(v) { if (bgmGain && ctx) bgmGain.gain.setTargetAtTime(v, ctx.currentTime, 0.2); },
+  stop() { if (bgmTimer) clearInterval(bgmTimer); bgmTimer = null; if (bgmGain) { try { bgmGain.gain.setTargetAtTime(0, ctx.currentTime, 0.1); } catch (e) {} } bgmSong = null; },
+};
+for (const k in SONGS) SONGS[k].baseBpm = SONGS[k].bpm;

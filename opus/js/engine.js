@@ -2,7 +2,8 @@
 // （描画・当たり判定・主人公・武器・木箱・体力・ぺらぺら・カメラ・画面・進み具合）
 import * as THREE from 'three';
 import { Input } from './input.js';
-import { sfx, initAudio } from './audio.js';
+import { sfx, initAudio, bgm } from './audio.js';
+export { bgm };
 import { makeRobot } from './robot.js';
 export { THREE, sfx };
 
@@ -296,8 +297,6 @@ export function addPickup(kind, x, y, z) {
   const model = robot.weapons[kind].clone(); model.visible = true; model.rotation.set(0, 0, kind === 'bazooka' ? 0 : 0.6); model.scale.setScalar(1.5); g.add(model);
   const ring = new THREE.Mesh(new THREE.TorusGeometry(0.6, 0.06, 8, 24), new THREE.MeshBasicMaterial({ color: 0xffe066 }));
   ring.rotation.x = Math.PI / 2; ring.position.y = -0.7; g.add(ring);
-  const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 5, 12, 1, true), new THREE.MeshBasicMaterial({ color: 0xffe066, transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide }));
-  beam.position.y = 1.8; g.add(beam);
   g.position.set(x, y + 0.9, z); scene.add(g);
   const p = { kind, g, home: V(x, y, z), active: true, cool: 0 };
   pickups.push(p); return p;
@@ -442,11 +441,11 @@ export function hurt(amount, from, knock = 7) {
 export function heal(n) { P.hp = Math.min(P.maxHp, P.hp + n); updateHud(); }
 export function flatten(text = 'ペッチャンコ！', dmg = 20) {
   if (P.state !== 'normal' && P.state !== 'script') return;
-  P.state = 'flat'; P.flatT = 0; P.flatFrom.copy(P.pos);
+  P.state = 'flat'; P.flatT = 0; P.flatFrom.copy(P.pos); P.flatFacing = P.facing;
   P.hp -= dmg; updateHud();
   if (P.held) breakCarry(P.held);
   sfx.flat(); addShake(0.3); showMsg(text, 1.4);
-  setTimeout(() => sfx.flutter(), 500);
+  setTimeout(() => sfx.flutter(), 1250);
 }
 export function fall(dmg = 15) {
   if (P.state !== 'normal' && P.state !== 'script') return;
@@ -504,7 +503,7 @@ function playerActions() {
     else { P.atkT = atkTime(); P.atkHit = false; P.weapon ? sfx.swing() : sfx.punch(); }
   }
 }
-const atkTime = () => P.weapon === 'axe' ? 0.45 : P.weapon === 'sword' ? 0.3 : P.weapon === 'bazooka' ? 0.35 : 0.25;
+const atkTime = () => P.weapon === 'axe' ? 0.48 : P.weapon === 'sword' ? 0.36 : P.weapon === 'bazooka' ? 0.35 : 0.25;
 function dropEmpty() {
   if (P.weapon !== 'bazooka' || P.ammo > 0) return;
   equip(null); showMsg('たまぎれ！', 1);
@@ -583,17 +582,31 @@ function animateRobot(dt, time) {
   R.blob.scale.setScalar(clamp(1 - (P.pos.y - gy) * 0.08, 0.4, 1));
   if (P.state !== 'normal') R.body.visible = true;
   if (P.state === 'flat') {
+    // ① ぺちゃっと たおれて 地面に はりつく → ② はがれて おきあがる → ③ ひらひら とんでいく
     const t = P.flatT;
-    R.body.scale.set(1.3, 1.15, 0.05);   // 前後にぺったんこ（カメラに むかって、からだと顔が見える）
+    R.root.rotation.order = 'YXZ';
     const faceCam = Math.atan2(R.root.position.x - camera.position.x, R.root.position.z - camera.position.z);
-    if (t < 0.5) R.root.rotation.set(0, faceCam, 0);
-    else {
-      const k = t - 0.5;
-      R.root.position.set(P.flatFrom.x + Math.sin(k * 3.2) * 1.4, P.flatFrom.y + 0.2 + Math.min(k * 2.2, 3) + Math.sin(k * 6) * 0.25, P.flatFrom.z + k * 0.8);
+    const gy0 = groundY(P.flatFrom.x, P.flatFrom.z, P.flatFrom.y + 0.5);
+    if (t < 0.9) {
+      const k = Math.min(1, t / 0.12);
+      R.body.scale.set(lerp(1, 1.35, k), lerp(1, 1.2, k), lerp(1, 0.05, k));
+      R.root.position.set(P.flatFrom.x, gy0 + 0.04, P.flatFrom.z);
+      R.root.rotation.set(lerp(0, Math.PI / 2, k), P.flatFacing ?? P.facing, 0);
+    } else if (t < 1.25) {
+      const k = (t - 0.9) / 0.35, e = k * k * (3 - 2 * k);
+      R.body.scale.set(1.35, 1.2, 0.05);
+      R.root.position.set(P.flatFrom.x, gy0 + 0.04 + e * 0.5, P.flatFrom.z);
+      let dy = faceCam - (P.flatFacing ?? P.facing); dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+      R.root.rotation.set(lerp(Math.PI / 2, 0, e) + Math.sin(k * 9) * 0.15 * (1 - k), (P.flatFacing ?? P.facing) + dy * e, 0);
+    } else {
+      const k = t - 1.25;
+      R.body.scale.set(1.35, 1.2, 0.05);
+      R.root.position.set(P.flatFrom.x + Math.sin(k * 3.2) * 1.4, gy0 + 0.55 + Math.min(k * 2.2, 3) + Math.sin(k * 6) * 0.25, P.flatFrom.z + k * 0.8);
       R.root.rotation.set(Math.sin(k * 5) * 0.25, faceCam + Math.sin(k * 3) * 0.6, Math.sin(k * 4) * 0.5);
     }
     return;
   }
+  R.root.rotation.order = 'XYZ';
   if (P.state === 'sink') { R.root.position.y = P.flatFrom.y - P.flatT * 3; R.root.rotation.z = P.flatT * 2; return; }
   if (P.state === 'pop') {
     const k = P.flatT / 0.35; const s = k < 0.6 ? lerp(0.06, 1.25, k / 0.6) : lerp(1.25, 1, (k - 0.6) / 0.4);
@@ -637,17 +650,25 @@ function animateRobot(dt, time) {
   R.body.position.y = P.onGround ? Math.abs(Math.sin(P.walk)) * 0.07 * Math.min(1, sp / 5) : 0;
   if (P.onGround) { L[0].rotation.x = sw * 0.8; L[1].rotation.x = -sw * 0.8; }
   else { L[0].rotation.x = lerp(L[0].rotation.x, -0.6, dt * 10); L[1].rotation.x = lerp(L[1].rotation.x, 0.3, dt * 10); }
-  let a0 = -sw * 0.7, a1 = sw * 0.7, a1z = 0, a0z = 0;
+  let a0 = -sw * 0.7, a1 = sw * 0.7, a1z = 0, a0z = 0, swingSlot = 0;
   if (!P.onGround) { a0 = -2.6; a1 = -2.6; a0z = -0.4; a1z = 0.4; }
   if (P.held) { a0 = -3.0; a1 = -3.0; a0z = 0.25; a1z = -0.25; }
   if (P.weapon === 'bazooka' && !P.held) a1 = -1.4;
   if (P.atkT > 0) {
     const k = 1 - P.atkT / atkTime();
-    if (P.weapon === 'sword' || P.weapon === 'axe') { a1 = k < 0.3 ? lerp(0, -2.3, k / 0.3) : k < 0.55 ? lerp(-2.3, -0.7, (k - 0.3) / 0.25) : lerp(-0.7, 0, (k - 0.55) / 0.45); a1z = 0; }
+    if (P.weapon === 'sword' || P.weapon === 'axe') {
+      // ふりかぶって（けんは 上・うしろ）→ 上から まえへ ふりおろす
+      let tot;
+      if (k < 0.35) { const e = k / 0.35; a1 = lerp(0, 2.9, e); tot = lerp(-1.57, 0.5, e); }
+      else if (k < 0.55) { const e = (k - 0.35) / 0.2; a1 = lerp(2.9, 1.1, e * e); tot = lerp(0.5, -1.95, e * e); }
+      else { const e = (k - 0.55) / 0.45; a1 = lerp(1.1, 0, e); tot = lerp(-1.95, -1.57, e); }
+      a1z = 0; swingSlot = tot - a1 + Math.PI / 2;
+    }
     else if (P.weapon === 'bazooka') a1 = -1.4 - Math.sin(k * Math.PI) * 0.4;
     else a1 = k < 0.5 ? lerp(0, -1.6, k / 0.5) : lerp(-1.6, 0, (k - 0.5) / 0.5);
   }
   A[0].rotation.x = lerp(A[0].rotation.x, a0, Math.min(1, dt * 18)); A[0].rotation.z = lerp(A[0].rotation.z, a0z, dt * 12);
+  { const slot = R.weapons.sword.parent; slot.rotation.x = P.atkT > 0 ? swingSlot : lerp(slot.rotation.x, 0, Math.min(1, dt * 18)); }
   A[1].rotation.x = P.atkT > 0 ? a1 : lerp(A[1].rotation.x, a1, Math.min(1, dt * 18)); A[1].rotation.z = lerp(A[1].rotation.z, a1z, dt * 12);
   R.hat.rotation.z = Math.sin(P.walk) * 0.04 * Math.min(1, sp / 5);
   R.hat.position.y = 0.47 + (!P.onGround ? clamp(-P.vel.y * 0.01, 0, 0.12) : 0);
@@ -757,17 +778,17 @@ export const state = { get mode() { return mode; }, get time() { return clock; }
 
 function showContinue() {
   mode = 'cont'; contTimer = 10;
-  $('cont').classList.remove('hidden'); input.setMode('none');
+  $('cont').classList.remove('hidden'); input.setMode('none'); bgm.duck(0.12);
 }
 function doContinue() {
   $('cont').classList.add('hidden');
   P.hp = P.maxHp; updateHud(); robot.root.rotation.set(0, 0, 0);
   P.state = 'pop'; P.flatT = 0; P.pos.copy(P.checkpoint); sfx.pop();
-  input.setMode(STAGE.controls); mode = 'play'; input.clearPressed();
+  input.setMode(STAGE.controls); mode = 'play'; input.clearPressed(); bgm.duck(0.5);
 }
 export function stageClear(text = 'ステージ クリア！') {
   if (mode !== 'play') return;
-  mode = 'clearing';
+  mode = 'clearing'; bgm.stop();
   const sec = Math.round(playTime);
   saveClear(STAGE.id, sec);
   sfx.win(); setTimeout(() => sfx.cheer(), 300);
@@ -798,9 +819,10 @@ export function start(stage) {
   updateHud(); snapCamera();
   $('btnStart').onclick = () => {
     initAudio();
-    try { const el = document.documentElement; if (el.requestFullscreen && matchMedia('(pointer: coarse)').matches) el.requestFullscreen().then(() => screen.orientation?.lock?.('landscape').catch(() => {})).catch(() => {}); } catch (e) {}
+    try { const el = document.documentElement; if (el.requestFullscreen && matchMedia('(pointer: coarse)').matches) el.requestFullscreen().catch(() => {}); } catch (e) {}
     $('ready').classList.add('hidden'); $('hud').classList.remove('hidden');
     input.setMode(stage.controls); mode = 'play'; input.clearPressed();
+    bgm.play(stage.id);
     if (stage.onStart) stage.onStart();
   };
   $('btnCont').onclick = doContinue;
@@ -838,7 +860,7 @@ function update(dt) {
       updateCheckpoints(clock);
     } else if (P.state === 'flat') {
       P.flatT += dt;
-      if (P.flatT > 2.3) {
+      if (P.flatT > 2.9) {
         P.state = 'pop'; P.flatT = 0; P.pos.copy(P.checkpoint); P.vel.set(0, 0, 0);
         sfx.pop(); burst(P.pos.clone().add(V(0, 1, 0)), 'spark', 10, 3, 0.1, { life: 0.4, g: 0 });
       }

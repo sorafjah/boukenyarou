@@ -232,10 +232,22 @@ function updateBall(dt) {
     if (!inStairs) { ball.timer = Math.max(ball.timer, 1.8); ball.warned = false; return; }
     ball.timer -= dt;
     if (ball.timer < 2.4 && !ball.warned) { ball.warned = true; sfx.rumble(); showMsg('ゴロゴロ…！ くぼみに かくれろ！', 2); addShake(0.25); }
-    if (ball.timer <= 0) { ball.active = true; ball.z = STEP_START - STEPS + 1; ball.v = 2; ball.m.visible = true; ball.warned = false; }
+    if (ball.timer <= 0) { ball.active = true; ball.z = Math.max(STEP_START - STEPS + 1, P.pos.z - 15); ball.v = 0; ball.dropY = 14; ball.dropV = 0; ball.bounced = 0; ball.m.visible = true; ball.warned = false; }
     return;
   }
-  ball.v = Math.min(9, ball.v + 9 * dt);
+  // まず 上から ドスンと おちてくる → はねて → ころがりだす
+  if (ball.dropY > 0 || ball.dropV !== 0) {
+    ball.dropV -= 30 * dt; ball.dropY += ball.dropV * dt;
+    if (ball.dropY <= 0) {
+      ball.dropY = 0;
+      if (ball.bounced === 0) { sfx.slam(); addShake(0.5); burst(V(0, stairY(ball.z) + 0.2, ball.z), 'dust', 18, 6, 0.45, { up: 0.4 }); burst(V(0, stairY(ball.z) + 0.3, ball.z), 'stone', 8, 5, 0.25); }
+      if (ball.bounced < 1) { ball.dropV = 6; ball.bounced++; } else { ball.dropV = 0; ball.v = 1; }
+    }
+    ball.m.position.set(0, stairY(ball.z) + BALL_R + ball.dropY, ball.z);
+    if (P.state === 'normal' && Math.abs(P.pos.x) < BALL_R && Math.abs(P.pos.z - ball.z) < BALL_R * 0.8 && ball.dropY < 2) flatten('ペッチャンコ！');
+    return;
+  }
+  ball.v = Math.min(9, ball.v + 8 * dt);
   ball.z += ball.v * dt;
   const y = stairY(ball.z) + BALL_R;
   ball.m.position.set(0, y, ball.z);
@@ -346,10 +358,25 @@ function buildCave() {
   torch(-4.9, 2.3, -2, -1); torch(4.9, 2.3, -8, 1);
   // B：がけ
   wallR(-5.6, -5, -10, -31); wallR(5, 5.6, -10, -31);
-  // つながった つり橋（おちない）
-  platform(0, 0, -20.5, 4.6, 21, 1.0, floorMat);
+  // ジグザグの つり橋（まっすぐ すすむと おちる）
   const plankM = new THREE.MeshStandardMaterial({ map: TEX.wood(), color: 0xb98a55, roughness: 0.9 });
-  for (let z = -10.5; z > -31; z -= 1.2) { const pl = new THREE.Mesh(new THREE.BoxGeometry(4.5, 0.08, 1.0), plankM); pl.position.set(0, 0.04, z); pl.receiveShadow = true; scene.add(pl); }
+  const BR = [
+    [0, -10.6, 4.4, 1.2],
+    [-1.3, -12.6, 1.8, 5.2], [0, -14.3, 4.4, 1.8],
+    [1.3, -17.6, 1.8, 6.6], [0, -20.0, 4.4, 1.8],
+    [-1.3, -23.2, 1.8, 6.4], [0, -25.6, 4.4, 1.8],
+    [1.3, -28.3, 1.8, 5.6],
+  ];
+  for (const [x, z, w, d] of BR) {
+    platform(x, 0, z, w, d, 0.4, floorMat);
+    const along = d > w;
+    const n = Math.max(1, Math.round((along ? d : w) / 0.6));
+    for (let i = 0; i < n; i++) {
+      const pl = new THREE.Mesh(new THREE.BoxGeometry(along ? w - 0.08 : 0.5, 0.08, along ? 0.5 : d - 0.08), plankM);
+      const u = (i + 0.5) / n - 0.5;
+      pl.position.set(along ? x : x + u * w, 0.04, along ? z + u * d : z); pl.receiveShadow = true; scene.add(pl);
+    }
+  }
   torch(-4.9, 3, -14, -1); torch(4.9, 3, -22, 1); torch(-4.9, 3, -28, -1);
   // C：スイッチの部屋
   platform(0, 0, -38.5, 10, 15, 12, floorMat);

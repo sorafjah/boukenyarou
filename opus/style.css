@@ -23,10 +23,10 @@ body { font-family: "BIZ UDPGothic", sans-serif; font-weight: 700; color: #fff; 
 #stickKnob { position: absolute; left: 50%; top: 50%; width: 62px; height: 62px; margin: -31px 0 0 -31px; border-radius: 50%; background: rgba(255,255,255,.75); box-shadow: 0 2px 6px rgba(0,0,0,.4); }
 .abtn { position: absolute; pointer-events: auto; touch-action: none; border-radius: 50%; border: 4px solid #fff; color: #fff; font-family: inherit; font-weight: 700; font-size: 15px; text-shadow: 0 1px 2px #000; box-shadow: 0 4px 0 rgba(0,0,0,.35); opacity: .88; }
 .abtn.on { transform: translateY(3px) scale(.94); box-shadow: 0 1px 0 rgba(0,0,0,.35); opacity: 1; }
-#btnJump { width: 96px; height: 96px; right: max(22px, env(safe-area-inset-right)); bottom: 26px; background: #2e86de; font-size: 17px; }
-#btnAtk { width: 84px; height: 84px; right: calc(max(22px, env(safe-area-inset-right)) + 108px); bottom: 20px; background: #e0482b; }
+#btnJump { width: 84px; height: 84px; right: max(22px, env(safe-area-inset-right)); bottom: 22px; background: #2e86de; }
+#btnAtk { width: 84px; height: 84px; right: calc(max(22px, env(safe-area-inset-right)) + 100px); bottom: 22px; background: #e0482b; }
 #btnGrab.release { background: #e0562b; }
-#btnGrab { width: 76px; height: 76px; right: calc(max(22px, env(safe-area-inset-right)) + 60px); bottom: 136px; background: #d89a1e; }
+#btnGrab { width: 84px; height: 84px; right: max(22px, env(safe-area-inset-right)); bottom: 120px; background: #d89a1e; }
 
 /* 画面 */
 .screen { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: radial-gradient(circle at 50% 40%, rgba(80,50,20,.55), rgba(20,10,5,.85)); }
@@ -68,24 +68,25 @@ button.big:active, button.mid:active { transform: translateY(4px); box-shadow: 0
 
 #msg { white-space: normal; max-width: 92vw; text-align: center; line-height: 1.25; }
 
-#boss { top: auto; bottom: max(14px, env(safe-area-inset-bottom)); }
-#bossBar { width: min(36vw, 320px); }
+#boss { top: calc(max(10px, env(safe-area-inset-top)) + 58px); bottom: auto; left: auto; right: max(14px, env(safe-area-inset-right)); transform: none; text-align: right; }
+#bossName { font-size: 12px; }
+#bossBar { width: min(24vw, 200px); height: 10px; border-width: 2px; }
 
 /* 指示・メッセージは がめんの うえの すみに ちいさく（まんなかを かくさない） */
-#hint { top: max(52px, calc(env(safe-area-inset-top) + 46px)); bottom: auto; font-size: clamp(13px, 2.4vw, 18px); max-width: min(62vw, 560px); white-space: normal; text-align: center; background: rgba(0,0,0,.4); border-width: 2px; padding: 4px 12px; pointer-events: none; }
-#msg { top: max(10px, env(safe-area-inset-top)); font-size: clamp(16px, 3vw, 26px); max-width: 44vw; }
+#hint { top: auto; bottom: max(10px, env(safe-area-inset-bottom)); font-size: clamp(12px, 2.1vw, 16px); max-width: min(40vw, 420px); white-space: normal; text-align: center; background: rgba(0,0,0,.4); border-width: 2px; padding: 4px 12px; pointer-events: none; }
+#msg { top: max(10px, env(safe-area-inset-top)); font-size: clamp(16px, 2.8vw, 24px); max-width: 52vw; }
 body.actionMode #msg { top: max(10px, env(safe-area-inset-top)); }
 @media (orientation: portrait) {
-  #hint { top: max(64px, calc(env(safe-area-inset-top) + 58px)); max-width: 88vw; }
-  #msg { top: max(104px, calc(env(safe-area-inset-top) + 100px)); max-width: 90vw; font-size: clamp(18px, 6vw, 30px); }
+  #hint { top: max(150px, calc(env(safe-area-inset-top) + 144px)); bottom: auto; max-width: 88vw; }
+  #msg, body.actionMode #msg { top: max(76px, calc(env(safe-area-inset-top) + 70px)); max-width: 90vw; font-size: clamp(18px, 6vw, 30px); }
   #hp { top: max(10px, env(safe-area-inset-top)); }
   #stickBase { left: 22vw; top: calc(100% - 22vw - 30px); }
   #stickZone { width: 55%; height: 60%; }
   #btnJump { bottom: 40px; }
-  #btnAtk { bottom: 34px; }
-  #btnGrab { bottom: 150px; }
-  #boss { bottom: 170px; }
-  #bossBar { width: min(70vw, 320px); }
+  #btnAtk { bottom: 40px; }
+  #btnGrab { bottom: 138px; }
+  #boss { top: calc(max(10px, env(safe-area-inset-top)) + 58px); bottom: auto; }
+  #bossBar { width: 40vw; }
 }
 
 body.jumpOnly #btnAtk, body.jumpOnly #btnGrab { display: none; }

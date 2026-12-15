@@ -1,6 +1,6 @@
 // ステージ2 たんけん：くらい どうくつで おたからを さがせ
 import {
-  THREE, camera, sfx, V, rand, clamp, lerp, scene, hemi, sun, sunOffset, P, cam, MAT, TEX, fitMat,
+  THREE, addCoin, camera, sfx, V, rand, clamp, lerp, scene, hemi, sun, sunOffset, P, cam, MAT, TEX, fitMat,
   addPickup, platform, wall, addSolid, removeSolid, refreshSolid, solids, burst, showMsg, showHint, addShake, hurt, flatten,
   addCrate, addCarry, resetCarry, placeCarry, carries, addCheckpoint, setCheckpoint, setOnRespawn, setLantern,
   addTarget, stageClear, start, state,
@@ -101,40 +101,70 @@ function updateGate(dt) {
   if (gateOpen >= 1 && !state._gateMsg) { state._gateMsg = true; showMsg('とびらが ひらいた！', 1.4); showHint(''); }
 }
 
-// ============ トゲのワナ ============
-const spikeRows = [];
+// ============ のびるブロックの ろうか（床から柱・かべから かべ） ============
+const blocks = [];
 function buildSpikes() {
-  const baseMat = new THREE.MeshStandardMaterial({ color: 0x3a3632, roughness: 0.7, metalness: 0.4 });
-  const spikeGeo = new THREE.ConeGeometry(0.16, 0.9, 6);
-  const spikeMat = new THREE.MeshStandardMaterial({ color: 0xc8ccd2, metalness: 0.8, roughness: 0.3 });
+  const blockMat = new THREE.MeshStandardMaterial({ map: TEX.rock('#7a6a58', ['#6a5a4a', '#8a7a66', '#5e5042']), roughness: 0.9, flatShading: true });
+  const tileMat = new THREE.MeshStandardMaterial({ color: 0x4a4038, roughness: 0.8 });
+  const edgeMat = new THREE.MeshBasicMaterial({ color: 0x1a1410 });
   for (let k = 0; k < 7; k++) {
     const z = -48.8 - k * 2.3;
-    const base = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.06, 1.6), baseMat); base.position.set(0, 0.03, z); base.receiveShadow = true; scene.add(base);
-    const glow = new THREE.Mesh(new THREE.PlaneGeometry(4.3, 1.5), new THREE.MeshBasicMaterial({ color: 0xff3a2a, transparent: true, opacity: 0, depthWrite: false }));
-    glow.rotation.x = -Math.PI / 2; glow.position.set(0, 0.07, z); scene.add(glow);
-    const sp = new THREE.InstancedMesh(spikeGeo, spikeMat, 18);
-    const m4 = new THREE.Matrix4(); let n = 0;
-    for (let i = 0; i < 6; i++) for (let j = 0; j < 3; j++) { m4.makeTranslation(-1.85 + i * 0.74, 0, z - 0.5 + j * 0.5); sp.setMatrixAt(n++, m4); }
-    sp.position.y = -0.5; scene.add(sp);
-    spikeRows.push({ z, sp, glow, ph: k * 0.42, wasUp: false });
-  }
-}
-function updateSpikes(dt, t) {
-  for (const r of spikeRows) {
-    const u = ((t + r.ph) % 3.0 + 3.0) % 3.0;
-    // 0〜1.4 しずか、1.4〜2.0 よこく、2.0〜2.9 トゲ
-    const warn = u > 1.4 && u < 2.0, up = u >= 2.0 && u < 2.9;
-    r.sp.position.y = up ? Math.min(0.42, -0.5 + (u - 2.0) * 12) : warn ? -0.38 + Math.sin(t * 40) * 0.03 : -0.5;
-    r.glow.material.opacity = warn ? 0.35 + Math.sin(t * 25) * 0.2 : up ? 0.25 : 0;
-    if (up && !r.wasUp && Math.abs(P.pos.z - r.z) < 8) sfx.spike();
-    r.wasUp = up;
-    if (up && u - 2.0 > 0.05 && P.state === 'normal' && P.pos.y < 0.6 && Math.abs(P.pos.z - r.z) < 0.8 + P.r * 0.5 && Math.abs(P.pos.x) < 2.3) {
-      if (hurt(15, V(P.pos.x, 0, r.z - 1), 8)) showMsg('イテッ！', 0.8);
+    if (k % 2 === 0) {
+      // ゆかの 3まいの タイルから 柱が ビョーン
+      const pat = [[0], [2], [1], [0, 2]][k / 2 % 4];
+      for (let i = 0; i < 3; i++) {
+        const x = -1.47 + i * 1.47;
+        const tile = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.05, 2.0), tileMat); tile.position.set(x, 0.025, z); scene.add(tile);
+        for (const [w, d, ox, oz] of [[1.42, 0.05, 0, 1.0], [1.42, 0.05, 0, -1.0], [0.05, 2.0, 0.71, 0], [0.05, 2.0, -0.71, 0]]) { const e = new THREE.Mesh(new THREE.BoxGeometry(w, 0.06, d), edgeMat); e.position.set(x + ox, 0.03, z + oz); scene.add(e); }
+        const m = new THREE.Mesh(new THREE.BoxGeometry(1.36, 2.6, 1.96), blockMat); m.castShadow = true; m.position.set(x, -1.35, z); scene.add(m);
+        const sol = addSolid(m, 1.36, 2.6, 1.96, { kind: 'wall' }); sol.disabled = true;
+        blocks.push({ type: 'pillar', m, sol, x, z, tile, ph: k * 0.37 + (pat.includes(i) ? 0 : 1.5), on: false });
+      }
+    } else {
+      // かべから かべが ビョーン（左右こうごに）
+      const side = (k >> 1) % 2 ? 1 : -1;
+      const m = new THREE.Mesh(new THREE.BoxGeometry(3.0, 2.6, 1.9), blockMat); m.castShadow = true;
+      const hide = side * (2.2 + 1.55);
+      m.position.set(hide, 1.3, z); scene.add(m);
+      const sol = addSolid(m, 3.0, 2.6, 1.9, { kind: 'wall' }); sol.disabled = true;
+      const hole = new THREE.Mesh(new THREE.PlaneGeometry(1.95, 2.65), edgeMat); hole.position.set(side * 2.19, 1.3, z); hole.rotation.y = -side * Math.PI / 2; scene.add(hole);
+      blocks.push({ type: 'push', m, sol, side, hide, z, ph: k * 0.53, on: false });
     }
   }
 }
+// ビョーンと のびて ちょっと ゆれる
+const boing = k => k <= 0 ? 0 : k >= 1 ? 1 : 1 + Math.sin(k * 9) * Math.exp(-k * 5) * 0.35 - Math.exp(-k * 12) * (1 - k);
+function updateSpikes(dt, t) {
+  const near = Math.abs(P.pos.z + 56) < 14;
+  for (const b of blocks) {
+    const P_ = b.type === 'pillar' ? 3.2 : 3.6;
+    const u = ((t + b.ph) % P_ + P_) % P_;
+    // 0〜1.6 しずか、1.6〜2.0 ガタガタ、2.0〜 ビョーン、2.9〜 もどる
+    let k = 0; const shake = u > 1.6 && u < 2.0;
+    if (u >= 2.0 && u < 2.9) k = boing((u - 2.0) / 0.35);
+    else if (u >= 2.9) k = Math.max(0, 1 - (u - 2.9) / 0.3);
+    const rising = u >= 2.0 && u < 2.25;
+    if (rising && !b.on && near) { sfx.spike(); addShake(0.05); }
+    b.on = u >= 2.0 && u < 3.2;
+    const jit = shake ? Math.sin(t * 60) * 0.04 : 0;
+    if (b.type === 'pillar') {
+      b.m.position.y = -1.32 + k * 2.6;
+      b.m.position.x = b.x + jit; b.tile.position.y = 0.025 + (shake ? 0.02 : 0);
+      // のぼってくる柱に のっていたら はじきとばされる
+      if (rising && P.state === 'normal' && Math.abs(P.pos.x - b.x) < 0.7 + P.r * 0.6 && Math.abs(P.pos.z - b.z) < 1.0 + P.r * 0.6 && P.pos.y < b.m.position.y + 1.3 + 0.2) {
+        if (hurt(20, V(b.x, 0, b.z + 1.5), 6)) { P.vel.y = 13; showMsg('ビョーン！', 0.9); }
+      }
+    } else {
+      b.m.position.x = b.hide - b.side * (k * 3.0) + jit;
+      if (rising && P.state === 'normal' && Math.abs(P.pos.z - b.z) < 0.95 + P.r * 0.6 && P.pos.y < 2.6) {
+        const edge = b.m.position.x - b.side * 1.5;   // 内がわの はし
+        if ((b.side < 0 && P.pos.x < edge + P.r) || (b.side > 0 && P.pos.x > edge - P.r)) { if (hurt(20, V(b.side * 3, 0, P.pos.z), 12)) showMsg('ドン！', 0.8); }
+      }
+    }
+    b.sol.disabled = k < 0.6; refreshSolid(b.sol);
+  }
+}
 
-// ============ コウモリ ============
 const bats = [];
 function addBat(x, y, z) {
   const g = new THREE.Group();
@@ -181,7 +211,7 @@ function updateBats(dt, t) {
       const k = Math.min(1, b.t);
       b.g.position.lerpVectors(b.from, b.to, k);
       b.g.lookAt(b.to);
-      if (P.state === 'normal' && b.g.position.distanceTo(P.pos.clone().add(V(0, 1.2, 0))) < 0.9) { hurt(8, b.g.position); b.state = 'back'; b.t = 0; b.from.copy(b.g.position); }
+      if (P.state === 'normal' && b.g.position.distanceTo(P.pos.clone().add(V(0, 1.2, 0))) < 0.9) { hurt(12, b.g.position); b.state = 'back'; b.t = 0; b.from.copy(b.g.position); }
       if (k >= 1) { b.state = 'back'; b.t = 0; b.from.copy(b.g.position); }
     } else if (b.state === 'back') {
       b.t += dt / 1.0; const k = Math.min(1, b.t);
@@ -231,7 +261,7 @@ function updateBall(dt) {
   if (!ball.active) {
     if (!inStairs) { ball.timer = Math.max(ball.timer, 1.8); ball.warned = false; return; }
     ball.timer -= dt;
-    if (ball.timer < 2.4 && !ball.warned) { ball.warned = true; sfx.rumble(); showMsg('ゴロゴロ…！ くぼみに かくれろ！', 2); addShake(0.25); }
+    if (ball.timer < 2.4 && !ball.warned) { ball.warned = true; sfx.rumble(); addShake(0.25); }
     if (ball.timer <= 0) { ball.active = true; ball.z = Math.max(STEP_START - STEPS + 1, P.pos.z - 15); ball.v = 0; ball.dropY = 14; ball.dropV = 0; ball.bounced = 0; ball.m.visible = true; ball.warned = false; }
     return;
   }
@@ -388,7 +418,7 @@ function buildCave() {
   // D：トゲのろうか
   platform(0, 0, -55.5, 4.4, 19, 12, floorMat);
   wallR(-2.8, -2.2, -46.6, -65); wallR(2.2, 2.8, -46.6, -65);
-  addCheckpoint(0, 0, -47.3, { sideX: 1.6, radius: 1.8, onHit: () => { showHint(''); showMsg('トゲに ちゅうい！ あかく ひかったら にげろ', 2.2); } });
+  addCheckpoint(0, 0, -47.3, { sideX: 1.6, radius: 1.8, onHit: () => { showHint(''); showMsg('ブロックが とびだすぞ！ よく見て すすめ', 2.2); } });
   buildSpikes();
   torch(-2.15, 2.4, -52, -1); torch(2.15, 2.4, -58, 1); torch(-2.15, 2.4, -63, -1);
   // E：コウモリの広間
@@ -398,7 +428,7 @@ function buildCave() {
   wallR(-5, -3, -73, -73.6); wallR(3, 5, -73, -73.6);
   addCheckpoint(0, 0, -66.4, { sideX: 3.2, onHit: () => showMsg('コウモリだ！ けんを ひろって たおせ', 2) });
   addPickup('sword', -2.6, 0, -67.2);
-  addBat(-2.5, 4.5, -69); addBat(2.5, 4.8, -70.5);
+  addBat(-2.5, 4.5, -69); addBat(2.5, 4.8, -70.5); addBat(0, 5.0, -71.5); addBat(-1.5, 4.6, -72.5);
   torch(-4.9, 2.6, -69, -1); torch(4.9, 2.6, -71, 1);
   buildStairs();
   // F：おたからの部屋
@@ -454,6 +484,13 @@ start({
   how: 'くらい どうくつの おくの おたからを もちかえれ！<br>くずれる あしば・トゲ・コウモリ・大玉に ちゅうい。<br>はこは「つかむ」で もって、もういちど「つかむ」で おく。',
   build() {
     buildCave();
+    // コイン
+    for (const [x, z] of [[0, -10.6], [-1.3, -13.5], [1.3, -18.5], [-1.3, -23], [1.3, -28.5]]) addCoin(x, 0, z);
+    for (const [x, z] of [[-3.5, -36], [3.5, -42], [0, -44]]) addCoin(x, 0, z);
+    for (const [x, z] of [[-1.47, -53.4], [1.47, -58], [0, -62.6]]) addCoin(x, 0, z);
+    for (const [x, z] of [[-3, -69], [3, -71]]) addCoin(x, 0, z);
+    for (const a of [4, 10, 16, 22, 28, 34]) { const side = [4, 16, 28].includes(a) ? 1 : -1; addCoin(side * 4.2, (a + 1) * 0.3, STEP_START - a - 1); }
+    for (const [x, z] of [[-3, -115], [3, -115]]) addCoin(x, ROOM_Y, z);
     P.pos.set(0, 0, 6); setCheckpoint(P.pos, 0); P.facing = 0;
     cam.yaw = cam.targetYaw = 0; cam.center = CENTER; cam.follow = 0.55;
     setOnRespawn(onRespawn);

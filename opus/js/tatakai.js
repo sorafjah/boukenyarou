@@ -1,8 +1,8 @@
 // ステージ3 たたかい：ようかんで ガイコツ・よろい・目が光る石像と たたかう
 import {
-  THREE, camera, sfx, V, rand, clamp, lerp, scene, hemi, sun, sunOffset, P, cam, MAT, TEX, fitMat, canvasTex,
+  THREE, addCoin, camera, sfx, V, rand, clamp, lerp, scene, hemi, sun, sunOffset, P, cam, MAT, TEX, fitMat, canvasTex,
   platform, wall, addSolid, refreshSolid, burst, showMsg, showHint, setBoss, addShake, hurt, flatten,
-  pickups, addCrate, addPickup, addCheckpoint, setCheckpoint, setOnRespawn, addTarget, removeTarget, stageClear, start, state,
+  pickups, addCrate, addPickup, addCheckpoint, setCheckpoint, setOnRespawn, addTarget, removeTarget, pointInSolid, stageClear, start, state,
 } from './engine.js';
 import { makeSkeleton } from './robot.js';
 
@@ -61,6 +61,58 @@ function windowOn(x, y, z, rotY) {
     const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.1), frameMat); b.position.set(px, py, 0.03); g.add(b);
   }
   g.position.set(x, y, z); g.rotation.y = rotY; scene.add(g);
+  return g;
+}
+
+// ============ うごく 壁画（目が光って 火の玉を うってくる） ============
+const paintFoes = [], orbs = [];
+const orbGeo = new THREE.SphereGeometry(0.28, 12, 10);
+const orbMat = new THREE.MeshBasicMaterial({ color: 0xc060ff });
+function livePainting(x, y, z, rotY, hue, delay = 0) {
+  const g = painting(x, y, z, rotY, hue);
+  const eyeM = new THREE.MeshBasicMaterial({ color: 0xff3a1a, transparent: true, opacity: 0 });
+  const eyes = [];
+  for (const s of [-1, 1]) { const e = new THREE.Mesh(new THREE.CircleGeometry(0.09, 10), eyeM); e.position.set(s * 0.1, 0.45, 0.03); g.add(e); eyes.push(e); }
+  const f = { g, eyeM, hp: 3, cd: 2.5 + delay, state: 'idle', t: 0, alive: true, fall: null };
+  f.pos = () => g.localToWorld(V(0, 0.4, 0.3));
+  f.target = addTarget({ active: () => f.alive, center: () => g.localToWorld(V(0, 0, 0.3)), radius: 1.0, tall: 2.6,
+    hit: (d) => { f.hp -= d; sfx.hit(); burst(f.pos(), 'spark', 6, 3, 0.08, { life: 0.3, g: 0 }); g.position.x += Math.sin(rotY) * 0.05; if (f.hp <= 0) killPainting(f); return true; } });
+  paintFoes.push(f);
+}
+function killPainting(f) {
+  f.alive = false; removeTarget(f.target); sfx.crate(); burst(f.pos(), 'wood', 10, 4, 0.2);
+  f.fall = { v: V(0, 2, 0), spin: rand(-4, 4) }; showMsg('かべの えを たおした！', 1);
+}
+function updatePaintings(dt, t) {
+  for (const f of paintFoes) {
+    if (f.fall) { f.fall.v.y -= 14 * dt; f.g.position.addScaledVector(f.fall.v, dt); f.g.rotation.z += f.fall.spin * dt; if (f.g.position.y < -2) { scene.remove(f.g); f.fall = null; } continue; }
+    if (!f.alive) continue;
+    const p = f.pos(), d = p.distanceTo(P.pos);
+    if (f.state === 'idle') {
+      f.eyeM.opacity = Math.max(0, f.eyeM.opacity - dt * 2);
+      f.cd -= dt;
+      if (f.cd <= 0 && d < 11 && P.state === 'normal') { f.state = 'charge'; f.t = 0; sfx.beamCharge(); }
+    } else {
+      f.t += dt; f.eyeM.opacity = Math.min(1, f.t / 0.7) * (0.7 + Math.sin(t * 30) * 0.3);
+      f.g.position.y += Math.sin(t * 50) * 0.004;
+      if (f.t > 0.9) {
+        f.state = 'idle'; f.cd = rand(2.6, 3.6); sfx.shoot();
+        const m = new THREE.Mesh(orbGeo, orbMat); m.position.copy(p); scene.add(m);
+        orbs.push({ m, v: P.pos.clone().add(V(0, 1.1, 0)).sub(p).normalize().multiplyScalar(6.5), life: 3.5 });
+      }
+    }
+  }
+  for (let i = orbs.length - 1; i >= 0; i--) {
+    const o = orbs[i]; o.life -= dt;
+    // ちょっとだけ ついてくる
+    const want = P.pos.clone().add(V(0, 1.1, 0)).sub(o.m.position).normalize().multiplyScalar(6.5);
+    o.v.lerp(want, Math.min(1, dt * 0.8));
+    o.m.position.addScaledVector(o.v, dt); o.m.scale.setScalar(1 + Math.sin(t * 20) * 0.15);
+    if (Math.random() < 0.4) burst(o.m.position, 'spark', 1, 0.5, 0.08, { life: 0.3, g: 0 });
+    let gone = o.life <= 0 || pointInSolid(o.m.position, 0.1);
+    if (!gone && P.state === 'normal' && o.m.position.distanceTo(P.pos.clone().add(V(0, 1.1, 0))) < 0.75) { hurt(12, o.m.position); gone = true; }
+    if (gone) { burst(o.m.position, 'spark', 8, 3, 0.1, { life: 0.4, g: 0 }); scene.remove(o.m); orbs.splice(i, 1); }
+  }
 }
 function painting(x, y, z, rotY, hue) {
   const tex = canvasTex(128, (g, s) => {
@@ -73,6 +125,7 @@ function painting(x, y, z, rotY, hue) {
   const fr = new THREE.Mesh(new THREE.BoxGeometry(1.7, 2.1, 0.08), MAT.gold); fr.position.z = -0.05;
   const g = new THREE.Group(); g.add(fr); g.add(m); m.position.z = 0.01;
   g.position.set(x, y, z); g.rotation.y = rotY; scene.add(g);
+  return g;
 }
 
 // ============ 鉄ごうしの とびら ============
@@ -112,9 +165,10 @@ class Skel {
   }
   alive() { return ['idle', 'walk', 'wind', 'swing', 'hurt'].includes(this.state); }
   get dead() { return this.state === 'gone'; }
-  hit(dmg, from) {
+  hit(dmg, from, how) {
     if (!this.alive()) return false;
     this.hp -= dmg;
+    if (this.hp <= 0 && (how === 'axe' || how === 'boom')) { this.lives = 0; showMsg('こなごな！ もう もどらない', 1.1); }
     const d = this.pos.clone().sub(from).setY(0); if (d.lengthSq() < 0.001) d.set(0, 0, -1); d.normalize();
     this.kb.copy(d).multiplyScalar(6);
     burst(this.pos.clone().setY(1.2), 'spark', 6, 4, 0.08, { life: 0.3, g: 0 }); sfx.hit();
@@ -170,7 +224,7 @@ class Skel {
     else if (this.state === 'wind') { this.t -= dt; m.arms[1].rotation.x = lerp(m.arms[1].rotation.x, -2.6, dt * 10); if (this.t <= 0) { this.state = 'swing'; this.t = 0.18; sfx.swing(); } }
     else if (this.state === 'swing') {
       this.t -= dt; m.arms[1].rotation.x = lerp(m.arms[1].rotation.x, 0.6, dt * 25);
-      if (this.t <= 0) { if (alive && dist < 2.0) hurt(10, this.pos); this.state = 'idle'; this.cd = rand(1.1, 1.8); }
+      if (this.t <= 0) { if (alive && dist < 2.0) hurt(15, this.pos); this.state = 'idle'; this.cd = rand(0.7, 1.3); }
     } else if (alive) {
       this.face = Math.atan2(-toP.x, -toP.z);
       if (dist > 1.5) { this.pos.addScaledVector(toP.normalize(), 1.8 * dt); this.walk += dt * 7; this.state = 'walk'; }
@@ -312,8 +366,8 @@ class Knight {
       this.t -= dt; m.arms[1].rotation.x = lerp(m.arms[1].rotation.x, 0.4, dt * 22);
       if (this.t <= 0) {
         const fd = V(-Math.sin(this.root.rotation.y), 0, -Math.cos(this.root.rotation.y));
-        if (alive && dist < 2.5 && fd.dot(toP.clone().normalize()) > 0.2) hurt(15, this.pos, 9);
-        this.state = 'idle'; this.cd = rand(1.4, 2.2); m.eyes.material.color.setHex(0x55aaff);
+        if (alive && dist < 2.5 && fd.dot(toP.clone().normalize()) > 0.2) hurt(22, this.pos, 9);
+        this.state = 'idle'; this.cd = rand(0.9, 1.5); m.eyes.material.color.setHex(0x55aaff);
       }
     } else if (alive) {
       turn(1.5);   // ゆっくり向く（うしろに まわれる）
@@ -350,7 +404,7 @@ function nextWave(r) { r.wave++; r.alive = r.waves[r.wave](); if (r.wave > 0) sh
 
 // ============ 目が光る石像（ボス） ============
 const BOSS_Z = -76;
-const boss = { hp: 24, max: 24, state: 'sleep', t: 0, next: 0, attack: 0, fists: [], eyesOn: 0, dead: false, alive: false };
+const boss = { hp: 32, max: 32, state: 'sleep', t: 0, next: 0, attack: 0, fists: [], eyesOn: 0, dead: false, alive: false };
 function dustTex() {
   const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d');
   for (let i = 0; i < 90; i++) { x.fillStyle = `rgba(${200 + rand(-30, 30) | 0},${180 + rand(-30, 20) | 0},${140 + rand(-30, 20) | 0},${rand(0.15, 0.5)})`; x.beginPath(); x.arc(rand(0, 64), rand(0, 64), rand(3, 10), 0, 7); x.fill(); }
@@ -511,7 +565,7 @@ function updateBoss(dt, t) {
       if (k >= 1) {
         f.state = 'stuck'; f.t = 0; f.marker.visible = false;
         sfx.slam(); addShake(0.45); burst(f.target.clone().setY(0.2), 'dust', 16, 6, 0.4, { up: 0.4 }); burst(f.target.clone().setY(0.3), 'stone', 8, 5, 0.25);
-        if (P.state === 'normal' && Math.hypot(P.pos.x - f.target.x, P.pos.z - f.target.z) < 1.9 && P.pos.y < 1.6) flatten('ペッチャンコ！', 20);
+        if (P.state === 'normal' && Math.hypot(P.pos.x - f.target.x, P.pos.z - f.target.z) < 1.9 && P.pos.y < 1.6) flatten('ペッチャンコ！', 25);
         else if (P.state === 'normal' && Math.hypot(P.pos.x - f.target.x, P.pos.z - f.target.z) < 3.2 && P.onGround) { P.vel.y = 6; }
       }
     } else if (f.state === 'stuck') {
@@ -573,7 +627,7 @@ function updateBoss(dt, t) {
     });
     boss.beamSpot.visible = true; boss.beamSpot.position.copy(hit); boss.beamSpot.scale.setScalar(1 + Math.sin(t * 40) * 0.2);
     if (Math.random() < 0.8) burst(hit.clone().setY(0.2), 'fire', 2, 3, 0.18, { life: 0.4, g: -2 });
-    if (P.state === 'normal' && Math.abs(P.pos.x - x) < 0.9 && Math.abs(P.pos.z - boss.beamZ) < 1.3 && P.pos.y < 0.9) hurt(15, V(x, 0, P.pos.z));
+    if (P.state === 'normal' && Math.abs(P.pos.x - x) < 0.9 && Math.abs(P.pos.z - boss.beamZ) < 1.3 && P.pos.y < 0.9) hurt(20, V(x, 0, P.pos.z));
     if (k >= 1) { boss.beam.visible = false; boss.beamLine.visible = false; boss.state = 'idle'; boss.next = fast ? 1.2 : 1.8; }
   } else if (boss.state === 'stompCharge') {
     // しゃがんで → その場で 大ジャンプ → ドスン！
@@ -590,7 +644,7 @@ function updateBoss(dt, t) {
     boss.ring.material.opacity = clamp(0.75 - boss.ringR / 40, 0.15, 0.6);
     for (let i = 0; i < 2; i++) { const a = Math.PI * rand(0.1, 0.9); burst(V(Math.cos(a) * boss.ringR, 0.4, BOSS_Z + Math.sin(a) * boss.ringR), 'dust', 1, 1.5, rand(0.5, 0.9), { up: 0.5, grow: 2.2, life: 0.9, g: -1 }); }
     const d = Math.hypot(P.pos.x, P.pos.z - BOSS_Z);
-    if (!boss.ringHit && P.state === 'normal' && Math.abs(d - boss.ringR) < 0.6 && P.pos.y < 0.7) { boss.ringHit = true; hurt(12, V(0, 0, BOSS_Z)); }
+    if (!boss.ringHit && P.state === 'normal' && Math.abs(d - boss.ringR) < 0.6 && P.pos.y < 0.7) { boss.ringHit = true; hurt(18, V(0, 0, BOSS_Z)); }
     if (boss.ringR > 30) { boss.ring.visible = false; boss.state = 'idle'; boss.next = fast ? 1.0 : 1.6; }
   }
 }
@@ -612,7 +666,6 @@ function buildMansion() {
   // へやの さかいの かべは ひくく（カメラが 見えるように）
   wallM(-9, -2.6, -22, -22.6, 3.4); wallM(2.6, 9, -22, -22.6, 3.4);
   for (const z of [-5, -12, -18]) { windowOn(-8.95, 3.2, z, Math.PI / 2); windowOn(8.95, 3.2, z, -Math.PI / 2); }
-  painting(-4.5, 3.5, 0.95, Math.PI, 260); painting(4.5, 3.5, 0.95, Math.PI, 20);
   for (const [x, z] of [[-7.5, -3], [7.5, -3], [-7.5, -20], [7.5, -20]]) candelabra(x, z);
   // シャンデリア
   const ch = new THREE.Group(); ch.position.set(0, 5.5, -10); scene.add(ch);
@@ -624,7 +677,7 @@ function buildMansion() {
   const gate1 = makeGate(-22.3, 2.5);
   addRoom(-6, [
     () => [new Skel(-4, -14, B1), new Skel(4, -15, B1), new Skel(0, -18, B1)],
-    () => [new Skel(-5, -9, B1), new Skel(5, -9, B1)],
+    () => [new Skel(-5, -9, B1), new Skel(5, -9, B1), new Skel(0, -16, B1)],
   ], gate1, 'ガイコツだ！ たおせ！');
 
   // ろうか（よろいが ならぶ）
@@ -634,13 +687,14 @@ function buildMansion() {
   addPickup('axe', 1.9, 0, -25.5); addPickup('axe', -3.2, 0, -37.5);
   addCheckpoint(0, 0, -23.5, { sideX: 1.8, radius: 1.8 });
   candelabra(-2.3, -27); candelabra(2.3, -31);
-  painting(-2.75, 3.3, -29, Math.PI / 2, 200); painting(2.75, 3.3, -25, -Math.PI / 2, 120);
+  livePainting(-2.75, 2.9, -29, Math.PI / 2, 200, 0.5); livePainting(2.75, 2.9, -25, -Math.PI / 2, 120, 0);
   // 画廊
   platform(0, 0, -43.5, 16, 17.5, 1.2, floorWood);
   wallM(-8.6, -8, -35, -51); wallM(8, 8.6, -35, -51);
   wallM(-8, -2.8, -35, -35.6, 3.4); wallM(2.8, 8, -35, -35.6, 3.4);
   wallM(-8, -2.6, -51, -51.6, 3.4); wallM(2.6, 8, -51, -51.6, 3.4);
   for (const z of [-39, -46]) { windowOn(-7.95, 3.2, z, Math.PI / 2); windowOn(7.95, 3.2, z, -Math.PI / 2); }
+  livePainting(-7.9, 2.9, -42.5, Math.PI / 2, 300, 1.2); livePainting(7.9, 2.9, -42.5, -Math.PI / 2, 40, 2.0);
   for (const [x, z] of [[-6.8, -37], [6.8, -37], [-6.8, -49.5], [6.8, -49.5]]) candelabra(x, z);
   for (const [x, z] of [[-6, -43], [6, -44.5]]) addCrate(x, 0, z);
   // よろいの台座に立つ 騎士（ちかづくと うごく）
@@ -651,7 +705,7 @@ function buildMansion() {
   for (const k of [k1, k2]) { const ped = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 1.0, 0.15, 16), statueStone); ped.position.set(k.pos.x, 0.07, k.pos.z); scene.add(ped); }
   addRoom(-37.5, [
     () => [k1, k2],
-    () => [new Knight(0, -49, B2, { face: Math.PI }), new Skel(-5, -40, B2), new Skel(5, -40, B2)],
+    () => [new Knight(0, -49, B2, { face: Math.PI }), new Skel(-5, -40, B2), new Skel(5, -40, B2), new Skel(0, -38, B2)],
   ], gate2, 'よろいの きしだ！');
   addCheckpoint(0, 0, -36.6, { sideX: 3.6, radius: 1.8 });
 
@@ -692,6 +746,7 @@ function update(dt, t, playing) {
   updateCandles(t);
   updateGates(dt);
   for (const e of enemies) e.update(dt, t);
+  updatePaintings(dt, t);
   if (playing) updateRooms();
   updateBoss(playing ? dt : 0, t);
   // ボスの前では カメラを高く
@@ -715,6 +770,7 @@ start({
   how: 'ようかんの まものを たおして すすめ！<br>ぶきは ちかづいて「ひろう」ボタン。<br>はこを なげると まわりの てきを まとめて ふきとばせる！<br>よろいは たてで まもる。うしろから、なんども たたく、おので、たてを こわせ！',
   build() {
     buildMansion();
+    for (const [x, z] of [[-7.5, -2.5], [7.5, -2.5], [-7.5, -19.5], [7.5, -19.5], [0, -11], [0, -26], [0, -32], [-7, -36.5], [7, -36.5], [-7, -50], [7, -50], [-10, -56], [10, -56], [-11, -66], [11, -66]]) addCoin(x, 0, z);
     P.pos.set(0, 0, -0.5); setCheckpoint(P.pos, 0); P.facing = 0;
     cam.yaw = cam.targetYaw = 0; cam.center = V(0, 0, 0); cam.follow = 0.6;
     setOnRespawn(onRespawn);
@@ -723,4 +779,4 @@ start({
   update,
 });
 
-window.__tt = { boss, rooms, enemies, damageBoss };
+window.__tt = { boss, rooms, enemies, damageBoss, paintFoes, orbs };

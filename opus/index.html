@@ -103,7 +103,7 @@ h1 rt { font-size: 20%; color: #fff; letter-spacing: .3em; text-shadow: 0 1px 2p
     if (s.cleared && s.cleared[id]) {
       c.classList.add('done');
       const t = s.best && s.best[id];
-      if (t) document.getElementById('b-' + id).textContent = `ベスト ${Math.floor(t / 60)}ふん${t % 60}びょう`;
+      if (t) document.getElementById('b-' + id).textContent = `ベスト ${Math.floor(t / 60)}ふん${t % 60}びょう` + (s.coins && s.coinTotal && s.coinTotal[id] ? ` 🪙${s.coins[id]}/${s.coinTotal[id]}` : '');
     } else if (!nextSet) { c.classList.add('isNext'); nextSet = true; }
   }
 }

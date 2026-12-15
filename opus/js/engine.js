@@ -343,6 +343,44 @@ function updatePickups(dt, time) {
     p.g.rotation.y = time * 2; p.g.position.y = p.home.y + 0.9 + Math.sin(time * 3) * 0.12;
   }
 }
+// やられると けん・おのを おとす（すこし はなれた ところに ころがる）
+function dropWeapon(from) {
+  if (P.weapon !== 'sword' && P.weapon !== 'axe') return;
+  const kind = P.weapon; equip(null);
+  const p = pickups.find(q => q.kind === kind && !q.active) || pickups.find(q => q.kind === kind);
+  if (!p) return;
+  let away = from ? P.pos.clone().sub(from).setY(0) : V(rand(-1, 1), 0, rand(-1, 1));
+  if (away.lengthSq() < 0.01) away.set(0, 0, 1);
+  away.normalize();
+  // おちる ばしょは 床の上に
+  let spot = P.pos.clone().addScaledVector(away, 1.6);
+  if (groundY(spot.x, spot.z, P.pos.y + 1) < P.pos.y - 0.5 || pointInSolid(spot.clone().setY(P.pos.y + 0.8), 0.3)) spot = P.pos.clone();
+  spot.y = P.pos.y;
+  p.home.copy(spot); p.active = false; p.cool = 0.5; p.g.position.copy(spot).add(V(0, 0.9, 0));
+  burst(spot.clone().add(V(0, 0.8, 0)), 'metal', 4, 3, 0.12);
+  showMsg(kind === 'sword' ? 'けんを おとした！' : 'おのを おとした！', 1.1);
+}
+// ============ コイン ============
+const coins = []; let coinGot = 0, coinEl = null;
+const coinGeo = new THREE.CylinderGeometry(0.32, 0.32, 0.08, 20);
+const coinMat = new THREE.MeshStandardMaterial({ color: 0xffcc22, metalness: 0.7, roughness: 0.25, emissive: 0x553300 });
+export function addCoin(x, y, z) {
+  const m = new THREE.Mesh(coinGeo, coinMat); m.rotation.x = Math.PI / 2; m.position.set(x, y + 1.0, z); scene.add(m);
+  coins.push({ m, got: false, base: y + 1.0 });
+}
+export function coinCount() { return coinGot; }
+function updateCoins(dt, time) {
+  if (!coinEl && coins.length) { coinEl = document.createElement('div'); coinEl.id = 'coins'; $('hud').appendChild(coinEl); }
+  for (const c of coins) {
+    if (c.got) { if (c.fly > 0) { c.fly -= dt; c.m.position.y += dt * 4; c.m.scale.setScalar(Math.max(0.01, c.fly * 2)); if (c.fly <= 0) c.m.visible = false; } continue; }
+    c.m.rotation.z = time * 3; c.m.position.y = c.base + Math.sin(time * 3 + c.base) * 0.1;
+    const dx = P.pos.x - c.m.position.x, dz = P.pos.z - c.m.position.z, dy = P.pos.y + 0.9 - c.m.position.y;
+    if (dx * dx + dz * dz < 0.9 && Math.abs(dy) < 1.3 && P.state !== 'flat' && P.state !== 'sink' && P.state !== 'dead') {
+      c.got = true; c.fly = 0.4; coinGot++; sfx.coin(); burst(c.m.position, 'spark', 5, 2, 0.07, { life: 0.3, g: 0 });
+    }
+  }
+  if (coinEl) coinEl.textContent = '🪙 ' + coinGot + ' / ' + coins.length;
+}
 function nearPickup() {
   let best = null, bd = 1.7;
   for (const p of pickups) { if (!p.active || P.weapon === p.kind) continue; const d = Math.hypot(P.pos.x - p.home.x, P.pos.z - p.home.z); if (d < bd && Math.abs(P.pos.y - p.home.y) < 1.2) { best = p; bd = d; } }
@@ -352,7 +390,7 @@ function takePickup(p) {
   {
       const old = P.weapon;
       equip(p.kind); sfx.pick();
-      showMsg({ sword: 'けんを ひろった！', axe: 'おのを ひろった！', bazooka: 'バズーカを ひろった！' }[p.kind], 1.2);
+      showMsg({ sword: 'けん：はやい！ 3かい つづけて かいてんぎり', axe: 'おの：おそいけど つよい！ たても ほねも こなごな', bazooka: 'バズーカ：とおくの てきを ねらえ' }[p.kind], 2.2);
       p.active = false; p.g.visible = false;
       if (old) { const back = pickups.find(q => q.kind === old && !q.active); if (back) { back.active = true; back.g.visible = true; } }
   }
@@ -473,7 +511,8 @@ function playerPhysics(dt) {
 
 export function hurt(amount, from, knock = 7) {
   if (!canHurt()) return false;
-  P.hp -= amount; P.inv = 1.0; addShake(0.25); dmgFlash(); hitFx(P.pos.clone().add(V(0, 1.2, 0)), 0xff5a3a, 1.3);
+  P.hp -= amount; P.inv = 0.8; addShake(0.25); dmgFlash(); hitFx(P.pos.clone().add(V(0, 1.2, 0)), 0xff5a3a, 1.3);
+  dropWeapon(from);
   if (P.state === 'normal') {
     const d = P.pos.clone().sub(from).setY(0); if (d.lengthSq() < 0.001) d.set(0, 0, 1);
     d.normalize(); P.vel.x = d.x * knock; P.vel.z = d.z * knock; P.vel.y = 5;
@@ -483,15 +522,15 @@ export function hurt(amount, from, knock = 7) {
   return true;
 }
 export function heal(n) { P.hp = Math.min(P.maxHp, P.hp + n); updateHud(); }
-export function flatten(text = 'ペッチャンコ！', dmg = 20) {
+export function flatten(text = 'ペッチャンコ！', dmg = 25, opts = {}) {
   if (P.state !== 'normal' && P.state !== 'script') return;
-  P.state = 'flat'; P.flatT = 0; P.flatFrom.copy(P.pos); P.flatFacing = P.facing;
+  P.state = 'flat'; P.flatT = 0; P.flatFrom.copy(P.pos); P.flatFacing = P.facing; P.flatTilt = opts.tilt || 0; dropWeapon(null);
   P.hp -= dmg; updateHud(); dmgFlash();
   if (P.held) breakCarry(P.held);
   sfx.flat(); addShake(0.3); showMsg(text, 1.4);
   setTimeout(() => sfx.flutter(), 1250);
 }
-export function fall(dmg = 15) {
+export function fall(dmg = 20) {
   if (P.state !== 'normal' && P.state !== 'script') return;
   if (P.fallKind === 'water') { burst(V(P.pos.x, P.killY + 0.1, P.pos.z), 'splash', 18, 6, 0.2); sfx.splash(); showMsg('ザブーン… あ〜あ', 1.6); }
   else { showMsg('あ〜あ… おちちゃった', 1.6); }
@@ -546,7 +585,15 @@ function playerActions() {
   if (input.pressed('atk') && P.atkT <= 0) {
     if (P.held) { if (P.held.kind === 'crate') throwCarry(); return; }
     if (P.weapon === 'bazooka') { if (P.ammo > 0) { fireRocket(); P.atkT = 0.35; if (P.ammo <= 0) setTimeout(dropEmpty, 350); } }
-    else { P.atkT = atkTime(); P.atkHit = false; P.weapon ? sfx.swing() : sfx.punch(); }
+    else {
+      // けんは 3かい つづけて ふると かいてんぎり
+      if (P.weapon === 'sword') { P.combo = P.comboT > 0 ? (P.combo || 0) + 1 : 1; }
+      P.spin = P.weapon === 'sword' && P.combo >= 3;
+      if (P.spin) { P.combo = 0; P.atkT = 0.42; sfx.whoosh(); showMsg('かいてんぎり！', 0.7); }
+      else P.atkT = atkTime();
+      P.atkMax = P.atkT; P.comboT = P.atkT + 0.4;
+      P.atkHit = false; P.weapon ? sfx.swing() : sfx.punch();
+    }
   }
 }
 const atkTime = () => P.weapon === 'axe' ? 0.48 : P.weapon === 'sword' ? 0.36 : P.weapon === 'bazooka' ? 0.35 : 0.25;
@@ -556,14 +603,14 @@ function dropEmpty() {
   for (const p of pickups) if (p.kind === 'bazooka' && !p.active) p.cool = 3;
 }
 function meleeCheck() {
-  const info = { null: [1.5, 1], sword: [2.4, 2], axe: [2.3, 3] }[P.weapon];
+  const info = P.spin ? [2.9, 3] : { null: [1.5, 1], sword: [2.4, 2], axe: [2.4, 4] }[P.weapon];
   const dir = V(-Math.sin(P.facing), 0, -Math.cos(P.facing));
   let any = false;
   for (const t of targets) {
     if (!t.active() || t.melee === false) continue;
     const c = t.center(); const to = c.clone().sub(P.pos); const dy = c.y - (P.pos.y + 1); to.y = 0; const d = to.length();
     if (Math.abs(dy) > (t.tall || 1.3)) continue;
-    if (d < info[0] + t.radius * 0.6 && (d < 0.8 || to.normalize().dot(dir) > 0.25)) { if (t.hit(info[1], P.pos.clone(), P.weapon || 'punch')) { any = true; hitFx(c.clone().lerp(P.pos.clone().setY(c.y), 0.3), 0xffffff, P.weapon === 'axe' ? 1.6 : 1.2); } }
+    if (d < info[0] + t.radius * 0.6 && (P.spin || d < 0.8 || to.normalize().dot(dir) > 0.25)) { if (t.hit(info[1], P.pos.clone(), P.spin ? 'spin' : (P.weapon || 'punch'))) { any = true; hitFx(c.clone().lerp(P.pos.clone().setY(c.y), 0.3), 0xffffff, P.weapon === 'axe' ? 1.6 : 1.2); } }
   }
   if (any) { addShake(0.12); FX.stop = 0.06; }
 }
@@ -583,6 +630,15 @@ function throwCarry() {
   const c = P.held; if (!c) return;
   P.held = null; c.state = 'fly'; c.t = 0;
   let dir = V(-Math.sin(P.facing), 0, -Math.cos(P.facing));
+  // すぐ前に 敵が いたら その場で たたきつける
+  if (c.kind === 'crate') {
+    for (const t of targets) {
+      if (!t.active()) continue; const ctr = t.center(); const to = ctr.clone().sub(P.pos); const dy = to.y; to.y = 0; const d = to.length();
+      if (d < 2.6 && dy < 2.5 && (d < 0.9 || to.normalize().dot(dir) > 0.3)) {
+        c.m.position.copy(ctr); t.hit(2, P.pos.clone(), 'throw'); crateSplash(ctr.clone().setY(Math.max(0.5, ctr.y - 0.6))); breakCarry(c); sfx.throw(); P.atkT = 0.2; return;
+      }
+    }
+  }
   let best = null, bs = 0.6;
   for (const t of targets) { if (!t.active() || t.aim === false) continue; const to = t.center().sub(P.pos).setY(0); const d = to.length(); if (d < 2 || d > 12) continue; const al = to.normalize().dot(dir); if (al > bs) { bs = al; best = to; } }
   if (best) dir = best;
@@ -650,19 +706,20 @@ function animateRobot(dt, time) {
     const faceCam = Math.atan2(R.root.position.x - camera.position.x, R.root.position.z - camera.position.z);
     let gy0 = groundY(P.flatFrom.x, P.flatFrom.z, P.flatFrom.y + 0.5);
     if (Math.abs(gy0 - P.flatFrom.y) > 0.6) gy0 = P.flatFrom.y;
-    if (t < 0.9) {
+    const ST = P.flatTilt ? 1.4 : 0.9;
+    if (t < ST) {
       const k = Math.min(1, t / 0.12);
       R.body.scale.set(lerp(1, 1.35, k), lerp(1, 1.2, k), lerp(1, 0.05, k));
       R.root.position.set(P.flatFrom.x, gy0 + 0.04, P.flatFrom.z);
-      R.root.rotation.set(lerp(0, Math.PI / 2, k), P.flatFacing ?? P.facing, 0);
-    } else if (t < 1.25) {
-      const k = (t - 0.9) / 0.35, e = k * k * (3 - 2 * k);
+      R.root.rotation.set(lerp(0, Math.PI / 2 + P.flatTilt, k), P.flatFacing ?? P.facing, 0);
+    } else if (t < ST + 0.35) {
+      const k = (t - ST) / 0.35, e = k * k * (3 - 2 * k);
       R.body.scale.set(1.35, 1.2, 0.05);
       R.root.position.set(P.flatFrom.x, gy0 + 0.04 + e * 0.5, P.flatFrom.z);
       let dy = faceCam - (P.flatFacing ?? P.facing); dy = Math.atan2(Math.sin(dy), Math.cos(dy));
-      R.root.rotation.set(lerp(Math.PI / 2, 0, e) + Math.sin(k * 9) * 0.15 * (1 - k), (P.flatFacing ?? P.facing) + dy * e, 0);
+      R.root.rotation.set(lerp(Math.PI / 2 + P.flatTilt, 0, e) + Math.sin(k * 9) * 0.15 * (1 - k), (P.flatFacing ?? P.facing) + dy * e, 0);
     } else {
-      const k = t - 1.25;
+      const k = t - ST - 0.35;
       R.body.scale.set(1.35, 1.2, 0.05);
       R.root.position.set(P.flatFrom.x + Math.sin(k * 3.2) * 1.4, gy0 + 0.55 + Math.min(k * 2.2, 3) + Math.sin(k * 6) * 0.25, P.flatFrom.z + k * 0.8);
       R.root.rotation.set(Math.sin(k * 5) * 0.25, faceCam + Math.sin(k * 3) * 0.6, Math.sin(k * 4) * 0.5);
@@ -684,7 +741,7 @@ function animateRobot(dt, time) {
     R.root.rotation.set(0, Math.atan2(P.pos.x - camera.position.x, P.pos.z - camera.position.z), 0); return;
   }
   if (P.state === 'dead') { R.root.rotation.x = lerp(R.root.rotation.x, -1.4, dt * 5); return; }
-  R.root.rotation.set(0, P.facing, 0);
+  R.root.rotation.set(0, P.facing + (P.spin && P.atkT > 0 ? (1 - P.atkT / P.atkMax) * Math.PI * 2 : 0), 0);
   R.body.visible = !(P.inv > 0 && Math.floor(time * 16) % 2 === 0);
   const L = R.legs, A = R.arms;
   const setLimbs = (l0, l1, a0, a1, a0z = 0, a1z = 0, k = 14) => {
@@ -700,6 +757,7 @@ function animateRobot(dt, time) {
     switch (P.pose) {
       case 'hang': setLimbs(Math.sin(t * 3) * 0.3 + 0.2, -Math.sin(t * 3) * 0.3 + 0.2, -3.05, -3.05, 0.1, -0.1, 20); break;
       case 'jump': setLimbs(-0.7, 0.3, -2.6, -2.6, -0.4, 0.4); break;
+      case 'fall': { const s = Math.sin(t * 16); setLimbs(s * 0.5, -s * 0.5, Math.PI + s * 0.5, Math.PI - s * 0.5, -0.3, 0.3, 25); break; }
       case 'climb': { const s = Math.sin(t * 10); setLimbs(s * 0.6 - 0.2, -s * 0.6 - 0.2, 2.4 + s * 0.6, 2.4 - s * 0.6, 0, 0, 20); R.body.rotation.x = -0.45; break; }
       case 'slide': setLimbs(-1.3, -1.3, -1.8 + Math.sin(t * 20) * 0.5, -1.8 - Math.sin(t * 20) * 0.5, -0.6, 0.6, 20); R.body.rotation.x = 0.35; break;
       case 'cheer': setLimbs(0, 0, -2.9 + Math.sin(t * 12) * 0.3, -2.9 - Math.sin(t * 12) * 0.3, -0.5, 0.5); R.body.position.y = Math.abs(Math.sin(t * 6)) * 0.25; break;
@@ -724,7 +782,7 @@ function animateRobot(dt, time) {
   if (P.held) { a0 = -3.0; a1 = -3.0; a0z = 0.25; a1z = -0.25; }
   if (P.weapon === 'bazooka' && !P.held) a1 = -1.4;
   if (P.atkT > 0) {
-    const k = 1 - P.atkT / atkTime();
+    const k = 1 - P.atkT / (P.atkMax || atkTime());
     if (P.weapon === 'sword' || P.weapon === 'axe') {
       // ふりかぶって（けんは 上・うしろ）→ 上から まえへ ふりおろす
       let tot;
@@ -777,7 +835,11 @@ function updateCamera(dt) {
   let dy = cam.targetYaw - cam.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
   cam.yaw += dy * Math.min(1, dt * 2.5);
   let desired, look;
-  if (cam.custom) { const c = cam.custom(focus); desired = c.pos; look = c.look; }
+  if (P.win) {
+    // クリア：こっちを むいて ばんざい
+    desired = P.pos.clone().addScaledVector(P.winDir, 5.2).add(V(0, 2.0, 0)); look = P.pos.clone().add(V(0, 1.3, 0));
+    let f = Math.atan2(-P.winDir.x, -P.winDir.z); let d = f - P.facing; d = Math.atan2(Math.sin(d), Math.cos(d)); P.facing += d * Math.min(1, dt * 6);
+  } else if (cam.custom) { const c = cam.custom(focus); desired = c.pos; look = c.look; }
   else {
     const wide = camera.aspect < 1 ? 1.4 : camera.aspect < 1.6 ? 1.12 : 1;
     const fx = -Math.sin(cam.yaw), fz = -Math.cos(cam.yaw);
@@ -816,7 +878,7 @@ export function addCheckpoint(x, y, z, opts = {}) {
     flag = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.6), flagMat); flag.position.set(0.45, 2.25, 0); g.add(flag);
     g.position.set(x + (opts.sideX ?? 3), y, z + (opts.sideZ ?? 0)); scene.add(g);
   }
-  const c = { pos: V(x, y, z), flagMat, flag, hit: false, radius: opts.radius ?? 2.5, facing: opts.facing ?? null, onHit: opts.onHit, heal: opts.heal ?? 25 };
+  const c = { pos: V(x, y, z), flagMat, flag, hit: false, radius: opts.radius ?? 2.5, facing: opts.facing ?? null, onHit: opts.onHit, heal: opts.heal ?? 15 };
   checkpoints.push(c); return c;
 }
 function updateCheckpoints(time) {
@@ -841,6 +903,8 @@ function saveClear(id, sec) {
   try {
     const s = loadSave(); s.cleared[id] = true;
     if (!s.best[id] || sec < s.best[id]) s.best[id] = sec;
+    s.coins = s.coins || {}; s.coinTotal = s.coinTotal || {};
+    s.coins[id] = Math.max(s.coins[id] || 0, coinGot); s.coinTotal[id] = coins.length;
     localStorage.setItem(SAVE_KEY, JSON.stringify(s));
   } catch (e) {}
 }
@@ -868,12 +932,13 @@ export function stageClear(text = 'ステージ クリア！') {
   saveClear(STAGE.id, sec);
   sfx.win(); setTimeout(() => sfx.cheer(), 300);
   burst(P.pos.clone().add(V(0, 3, 0)), 'confetti', 60, 8, 0.35, { life: 2.5, g: 3, lift: 4 });
-  P.state = 'script'; P.pose = 'cheer'; P.poseT = 0;
+  P.state = 'script'; P.pose = 'cheer'; P.poseT = 0; P.held = null;
+  P.win = true; P.winDir = camera.position.clone().sub(P.pos).setY(0).normalize();
   input.setMode('none');
   setTimeout(() => {
     mode = 'clear';
     $('clearTitle').textContent = text;
-    $('clearTime').textContent = `タイム ${Math.floor(sec / 60)}ふん ${sec % 60}びょう`;
+    $('clearTime').innerHTML = `タイム ${Math.floor(sec / 60)}ふん ${sec % 60}びょう<br>コイン ${coinGot} / ${coins.length}` + (coinGot === coins.length && coins.length ? ' ぜんぶ あつめた！🎉' : '');
     const nx = $('btnNext');
     if (STAGE.next) { nx.classList.remove('hidden'); nx.onclick = () => { location.href = STAGE.next; }; }
     else nx.classList.add('hidden');
@@ -934,6 +999,7 @@ function perfWatch(dt) {
 function update(dt) {
   clock += dt;
   for (const w of waters) { w.userData.tex.offset.x = clock * 0.01; w.userData.tex.offset.y = clock * 0.015; }
+  if (P.comboT > 0 && P.atkT <= 0) P.comboT -= dt;
   if (msgTimer > 0) { msgTimer -= dt; if (msgTimer <= 0) $('msg').classList.remove('show'); }
   updateMovingSolids(clock);
   const playing = mode === 'play';
@@ -946,14 +1012,14 @@ function update(dt) {
       const n = Math.ceil(dt / (1 / 120));
       for (let i = 0; i < n; i++) playerPhysics(dt / n);
       if (P.atkT > 0) {
-        P.atkT -= dt;
-        if (!P.atkHit && P.weapon !== 'bazooka' && P.atkT < atkTime() * 0.6) { P.atkHit = true; meleeCheck(); }
+        P.atkT -= dt; if (P.atkT <= 0) P.spin = false;
+        if (!P.atkHit && P.weapon !== 'bazooka' && P.atkT < (P.atkMax || atkTime()) * 0.6) { P.atkHit = true; meleeCheck(); }
       }
       if (P.pos.y < P.killY + 0.2) fall();
       updateCheckpoints(clock);
     } else if (P.state === 'flat') {
       P.flatT += dt;
-      if (P.flatT > 2.9) {
+      if (P.flatT > (P.flatTilt ? 3.4 : 2.9)) {
         P.state = 'pop'; P.flatT = 0; P.pos.copy(P.checkpoint); P.vel.set(0, 0, 0);
         sfx.pop(); burst(P.pos.clone().add(V(0, 1, 0)), 'spark', 10, 3, 0.1, { life: 0.4, g: 0 });
       }
@@ -971,6 +1037,7 @@ function update(dt) {
   }
   if (STAGE.update) STAGE.update(dt, clock, playing);
   updatePickups(dt, clock);
+  updateCoins(dt, clock);
   updateCarries(dt);
   updateRockets(dt);
   updateParticles(dt);

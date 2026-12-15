@@ -94,3 +94,5 @@ body.jumpOnly #btnAtk, body.jumpOnly #btnGrab { display: none; }
 /* 大ジャンプだけの ときは ジャンプを みぎした に */
 body.jumpOnly #btnJump { bottom: 22px; }
 @media (orientation: portrait) { body.jumpOnly #btnJump { bottom: 40px; } }
+
+#coins { position: absolute; left: max(14px, env(safe-area-inset-left)); top: calc(max(10px, env(safe-area-inset-top)) + 46px); background: rgba(0,0,0,.45); border: 2px solid #ffcc22; border-radius: 12px; padding: 2px 10px; font-size: 16px; }

@@ -48,10 +48,23 @@ export const sfx = {
   rumble() { noise(1.2, 0.25, 220); },
   check() { tone(523, 0.1, 'square', 0.08); tone(784, 0.15, 'square', 0.08, 0, 0.1); },
   buzzer() { tone(220, 0.8, 'sawtooth', 0.18); tone(223, 0.8, 'square', 0.1); },
-  cheer() { noise(1.6, 0.12, 3000); for (let i = 0; i < 8; i++) tone(500 + Math.random() * 500, 0.1, 'triangle', 0.04, 0, Math.random() * 1.2); },
+  // かんせい：パチパチ はくしゅ ＋ 「ワーッ」と いう こえ
+  cheer() {
+    for (let i = 0; i < 26; i++) noise(0.035, 0.12 + Math.random() * 0.08, 2500 + Math.random() * 2500, Math.random() * 1.3);
+    if (ctx) {
+      const t0 = ctx.currentTime;
+      for (const f of [220, 277, 330, 440]) {
+        const o = ctx.createOscillator(), g = ctx.createGain(), bp = ctx.createBiquadFilter();
+        o.type = 'sawtooth'; o.frequency.setValueAtTime(f * (1 + (Math.random() - 0.5) * 0.04), t0); o.frequency.linearRampToValueAtTime(f * 1.12, t0 + 0.5);
+        bp.type = 'bandpass'; bp.frequency.value = 900; bp.Q.value = 1.5;
+        g.gain.setValueAtTime(0.0001, t0); g.gain.linearRampToValueAtTime(0.018, t0 + 0.15); g.gain.exponentialRampToValueAtTime(0.0005, t0 + 1.0);
+        o.connect(bp).connect(g).connect(ctx.destination); o.start(t0); o.stop(t0 + 1.05);
+      }
+    }
+  },
   grabRope() { tone(300, 0.1, 'triangle', 0.15, 200); },
   whoosh() { noise(0.3, 0.15, 2500); },
-  slide() { noise(0.25, 0.08, 900); },
+  slide() { tone(900, 0.08, 'sine', 0.06, -300); },
   step() { tone(500, 0.05, 'triangle', 0.08, 200); },
   clank() { tone(1400, 0.15, 'square', 0.1, -300); tone(1900, 0.2, 'triangle', 0.08, -500); },
   spike() { tone(900, 0.08, 'sawtooth', 0.1, 600); noise(0.08, 0.15, 4000); },
@@ -63,6 +76,7 @@ export const sfx = {
   beam() { noise(0.9, 0.2, 2500); tone(150, 0.9, 'sawtooth', 0.12, 50); },
   stomp() { noise(0.5, 0.5, 300); tone(50, 0.5, 'sine', 0.35, -20); },
   bossHit() { tone(120, 0.3, 'square', 0.18, -60); noise(0.3, 0.3, 1200); },
+  coin() { tone(988, 0.07, 'square', 0.07); tone(1319, 0.18, 'square', 0.07, 0, 0.07); },
   sad() { [392, 370, 349, 330].forEach((f, i) => tone(f, i === 3 ? 0.7 : 0.28, 'triangle', 0.14, i === 3 ? -40 : 0, i * 0.3)); },
   win() { [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.2, 'square', 0.1, 0, i * 0.13)); },
 };

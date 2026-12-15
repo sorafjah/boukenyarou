@@ -1,6 +1,6 @@
 // ステージ1 チャレンジ：タップ・スワイプで アスレチック
 import {
-  THREE, moveVector, sfx, V, rand, clamp, lerp, scene, hemi, sun, sunOffset, input, P, robot, cam, MAT, TEX, fitMat, canvasTex,
+  THREE, addCoin, moveVector, sfx, V, rand, clamp, lerp, scene, hemi, sun, sunOffset, input, P, robot, cam, MAT, TEX, fitMat, canvasTex,
   water, burst, showMsg, showHint, addShake, fall, flatten, setCheckpoint, setOnRespawn, stageClear, start, state,
 } from './engine.js';
 
@@ -74,7 +74,7 @@ function banner(text, x, y, z, w = 14, h = 3, rotY = 0) {
     g.fillStyle = '#e0482b'; g.fillRect(0, 0, s, s);
     g.fillStyle = '#ffcf3f'; g.fillRect(0, 10, s, 12); g.fillRect(0, s - 22, s, 12);
     g.fillStyle = '#fff'; g.font = 'bold 150px "BIZ UDPGothic", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.fillText(text, s / 2, s / 2 + 8, s - 30);
+    g.save(); g.translate(s / 2, s / 2 + 8); g.scale(h / w * 1.6, 1); g.font = 'bold 230px "BIZ UDPGothic", sans-serif'; g.fillText(text, 0, 0, (s - 30) * w / h / 1.6); g.restore();
   });
   tex.repeat.set(1, 1);
   const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshStandardMaterial({ map: tex, side: THREE.DoubleSide }));
@@ -168,7 +168,7 @@ function doJump(long = false) {
         const c = islandTop(i, clock);
         if (Math.hypot(c.x - P.pos.x, c.z - P.pos.z) < islandR(i) + 0.15 && c.y > -0.3) { off.x = P.pos.x - c.x; off.z = P.pos.z - c.z; if (i !== cur) landIsland(i); else P.pose = 'stand'; return; }
       }
-      fall(10);
+      fall(15);
     });
   } else {
     startFlight(() => islandTop(cur, clock).add(V(off.x, 0, off.z)), 0.35, 0.7, () => { P.pose = 'stand'; });
@@ -220,13 +220,14 @@ function spawnBarrel(lane) {
 // ============ エリア3：ターザンロープ ============
 const ROPE = { L: 6.4, A: 0.75, w: 1.9, py: TOP_Y + 7.6 };
 const ropes = [
-  { z: TOP_Z - 6.2, ph: 0 },
-  { z: TOP_Z - 15.2, ph: Math.PI },
-  { z: TOP_Z - 24.2, ph: 0 },
+  { z: TOP_Z - 6.2, ph: 0, w: 1.9 },
+  { z: TOP_Z - 15.2, ph: Math.PI, w: 2.15 },
+  { z: TOP_Z - 24.2, ph: 0.4, w: 2.45 },
+  { z: TOP_Z - 33.2, ph: 2.6, w: 2.05 },
 ];
-const GOAL_Z = ropes[2].z - 6.5;
-const ropeAng = (r, t) => ROPE.A * Math.sin(ROPE.w * t + r.ph);
-const ropeVel = (r, t) => ROPE.A * ROPE.w * Math.cos(ROPE.w * t + r.ph);
+const GOAL_Z = ropes[ropes.length - 1].z - 6.5;
+const ropeAng = (r, t) => ROPE.A * Math.sin(r.w * t + r.ph);
+const ropeVel = (r, t) => ROPE.A * r.w * Math.cos(r.w * t + r.ph);
 const handlePos = (r, t) => { const a = ropeAng(r, t); return V(0, ROPE.py - ROPE.L * Math.cos(a), r.z - ROPE.L * Math.sin(a)); };
 function buildRopes() {
   const ropeMat = new THREE.MeshStandardMaterial({ color: 0xd8b878, roughness: 1 });
@@ -284,7 +285,8 @@ function onTap() {
       // 台からロープへ
       const r = ropes[0];
       sfx.jump();
-      startFlight(() => handlePos(r, clock).add(V(0, -2.25, 0)), 0.5, 0.8, () => grab(0));
+      if (grabGood(0)) startFlight(() => handlePos(r, clock).add(V(0, -2.25, 0)), 0.4, 0.8, () => grab(0));
+      else startFlight(() => V(0, WATER_Y - 0.4, P.pos.z - 3.2), 1.0, 1.2, () => fall(15));
     } else {
       // ロープからはなす
       const r = ropes[hang]; const t = clock;
@@ -295,7 +297,7 @@ function onTap() {
         if (next < ropes.length) startFlight(() => handlePos(ropes[next], clock).add(V(0, -2.25, 0)), 0.55, 1.0, () => grab(next));
         else startFlight(() => V(0, TOP_Y, GOAL_Z - 1.2), 0.7, 1.4, landGoal);
       } else {
-        startFlight(() => V(0, WATER_Y - 0.4, P.pos.z - 2.2), 1.0, 0.8, () => fall(10));
+        startFlight(() => V(0, WATER_Y - 0.4, P.pos.z - 2.2), 1.0, 0.8, () => fall(15));
       }
     }
   } else if (phase === 'goal' && !buzzed && P.pos.z < GOAL_Z - 3.6) {
@@ -323,17 +325,17 @@ function landIsland(j) {
   }
 }
 function enterSlope() {
-  phase = 'slope'; setPhaseMode(); slope.cp = 0; slope.s = 0; slope.v = 0; slope.lane = 1; slope.x = 0; slope.spawnT = 2.5;
+  phase = 'slope'; setPhaseMode(); slope.cp = 0; slope.s = 0; slope.v = 0; slope.lane = 1; slope.x = 0; slope.spawnT = 0.6;
   setCheckpoint(slopePos(0, 0));
   showMsg('エリア2 すべる さか！', 1.8);
   showHint('うえに スワイプ！ れんだで のぼれ ／ たるは よこに スワイプで よけろ');
 }
-function grabGood(i) {
-  const hp = handlePos(ropes[i], clock).add(V(0, -2.25, 0));
-  return hp.distanceTo(P.pos) < 3.6;
-}
+function grabGood(i) { return ropeAng(ropes[i], clock + 0.4) < 0.1; }
 function releaseGood(r, t) {
-  return ropeAng(r, t) > -0.2;
+  // いまの ロープが まえに ふれていて、つぎの ロープが こっちに きている とき
+  if (ropeAng(r, t) < 0.3) return false;
+  const i = ropes.indexOf(r) + 1;
+  return i >= ropes.length || ropeAng(ropes[i], t + 0.55) < 0.4;
 }
 function grab(i) {
   hang = i; P.pose = 'hang'; P.poseT = 0; sfx.grabRope();
@@ -362,7 +364,7 @@ function onRespawn() {
     P.pos.copy(islandTop(cur, clock)); P.pose = 'stand';
   } else if (phase === 'slope') {
     for (const b of barrels) scene.remove(b.g); barrels.length = 0;
-    slope.s = slope.cp; slope.v = 0; slope.lane = 1; slope.x = 0; slope.spawnT = 2.0;
+    slope.s = slope.cp; slope.v = 0; slope.lane = 1; slope.x = 0; slope.spawnT = 0.8;
     P.pos.copy(slopePos(slope.cp, 0)); P.pose = 'stand';
   } else if (phase === 'ropes') {
     P.pos.set(0, TOP_Y, TOP_Z - 1.6); P.pose = 'stand';
@@ -398,8 +400,15 @@ function update(dt, t, playing) {
   if (phase === 'islands') {
     const mv = moveVector();
     off.x += mv.x * 3.4 * dt; off.z += mv.z * 3.4 * dt;
-    const R = islandR(cur) * 0.82, ol = Math.hypot(off.x, off.z);
-    if (ol > R) { off.x *= R / ol; off.z *= R / ol; }
+    const ol = Math.hypot(off.x, off.z);
+    if (ol > islandR(cur) * (ISL[cur].pad ? 1.15 : 1.0) + 0.1) {
+      // はしから ふみはずして ザブーン
+      const out = V(off.x / ol, 0, off.z / ol);
+      const from = islandTop(cur, t).add(V(off.x, 0, off.z));
+      P.pos.copy(from); sfx.whoosh();
+      startFlight(() => from.clone().addScaledVector(out, 1.2).setY(WATER_Y - 0.4), 0.7, 0.2, () => fall(15), 'fall');
+      return;
+    }
     P.pos.copy(islandTop(cur, t)); P.pos.x += off.x; P.pos.z += off.z;
     if (mv.m > 0.2) { let dy = Math.atan2(-mv.x, -mv.z) - P.facing; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); P.facing += dy * Math.min(1, dt * 14); P.pose = 'run'; } else P.pose = 'stand';
     // おして はなすと ジャンプ。おしたままに すると 大ジャンプ
@@ -413,7 +422,7 @@ function update(dt, t, playing) {
     if (!input.jump && prevJump && !chargeFull) { chargeRing.visible = false; doJump(false); }
     if (!input.jump) chargeRing.visible = false;
     prevJump = !!input.jump;
-    if (P.pos.y < -0.7) fall(10);
+    if (P.pos.y < -0.7) fall(15);
   } else if (phase === 'slope') {
     slope.v -= 4.6 * dt;
     slope.s += slope.v * dt;
@@ -427,7 +436,7 @@ function update(dt, t, playing) {
     if (slope.s > 2) {
       slope.spawnT -= dt;
       if (slope.spawnT < 0.8 && slope.warnLane < 0) { slope.warnLane = Math.random() < 0.8 ? slope.lane : Math.floor(rand(0, 3)); slope.warnT = 0.8; }
-      if (slope.spawnT <= 0) { spawnBarrel(slope.warnLane); slope.warnLane = -1; slope.spawnT = rand(0.9, 1.5); }
+      if (slope.spawnT <= 0) { spawnBarrel(slope.warnLane); slope.warnLane = -1; slope.spawnT = rand(0.6, 1.1); }
     }
     slope.warnT -= dt;
     for (let i = barrels.length - 1; i >= 0; i--) {
@@ -438,7 +447,7 @@ function update(dt, t, playing) {
       b.g.position.set(p.x, p.y + 0.62, p.z);
       b.inner.rotation.x -= b.v * dt / 0.62;
       b.g.rotation.x = SL.ang;
-      if (Math.abs(laneX[b.lane] - slope.x) < 1.2 && Math.abs(b.s - slope.s) < 0.9 && b.s > 0) { flatten('ペッチャンコ！', 10); }
+      if (Math.abs(laneX[b.lane] - slope.x) < 1.2 && Math.abs(b.s - slope.s) < 0.9 && b.s > 0) { flatten('ペッチャンコ！', 15, { tilt: SL.ang }); }
       if (p.y < WATER_Y) { burst(V(p.x, WATER_Y, p.z), 'splash', 10, 5, 0.2); scene.remove(b.g); barrels.splice(i, 1); }
     }
     if (slope.s >= SL.len) {
@@ -463,6 +472,9 @@ start({
   how: 'スティックで しまの はしまで いって ジャンプ！<br>ジャンプボタンを おしたままに すると 大ジャンプ。<br>ゆれる しまは すぐ にげて。<br>さかは うえに スワイプを れんだ！ ロープは タップ！',
   build() {
     buildWorld(); buildCrowd(); buildIslands(); buildSlope(); buildRopes();
+    // コイン：島の あいだの 空中と、さかの レーン
+    for (let i = 0; i < ISL.length - 1; i++) addCoin(0, 0.6, (ISL[i].z + ISL[i + 1].z) / 2);
+    [[0, 6], [2, 10], [1, 14], [0, 19], [2, 24], [1, 28], [0, 33], [2, 38], [1, 42]].forEach(([l, s]) => { const p = slopePos(s, laneX[l]); addCoin(p.x, p.y - 0.15, p.z); });
     // スタートの台
     const s = pad(4, 4); s.position.set(0, 0, -1.5);
     banner('冒険野郎チャレンジ', 12.5, 7.5, -22, 16, 3.4, -Math.PI / 2);
@@ -483,5 +495,5 @@ window.__ch = {
     if (phase === 'ropes') return hang < 0 ? grabGood(0) : releaseGood(ropes[hang], clock);
     return false;
   },
-  tap: onTap, swipe: onSwipe, isl: j => islandTop(j, clock), get off() { return off; }, pick: (dx, dz, long) => { const r = REACH; REACH = long ? 5.6 : 4.3; const j = pickTarget(dx, dz); REACH = r; return j; },
+  tap: onTap, swipe: onSwipe, toRopes: () => { flight = null; P.pos.set(0, TOP_Y, TOP_Z - 1.6); enterRopes(); }, isl: j => islandTop(j, clock), get off() { return off; }, pick: (dx, dz, long) => { const r = REACH; REACH = long ? 5.6 : 4.3; const j = pickTarget(dx, dz); REACH = r; return j; },
 };

@@ -34,7 +34,20 @@ h1 rt { font-size: 20%; color: #fff; letter-spacing: .3em; text-shadow: 0 1px 2p
 .best { font-size: 13px; opacity: .75; min-height: 1em; }
 .foot { font-size: 13px; text-shadow: 0 1px 2px #000; opacity: .9; text-align: center; }
 @media (prefers-reduced-motion: reduce) { .next { animation: none; } }
-@media (max-height: 430px) { .what { display: none; } .card svg { max-height: 34vh; } }
+@media (orientation: portrait) {
+  .wrap { gap: 1.6vh; justify-content: flex-start; padding-top: max(18px, env(safe-area-inset-top)); }
+  h1 { font-size: clamp(40px, 7.5vh, 64px); }
+  .cards { flex-direction: column; gap: 2.2vh; max-width: 520px; flex: 1 1 auto; min-height: 0; justify-content: center; }
+  .card { flex: 0 1 auto; max-width: none; width: 100%; display: grid; grid-template-columns: 38% 1fr; grid-template-rows: auto auto auto auto; column-gap: 12px; row-gap: 2px; text-align: left; align-items: center; padding: 8px 12px 8px 8px; border-width: 4px; border-radius: 18px; box-shadow: 0 5px 0 #3a2210; }
+  .card svg { grid-row: 1 / 5; grid-column: 1; max-height: none; }
+  .card .num, .card .name, .card .what, .card .best { grid-column: 2; }
+  .card .what { display: block; font-size: clamp(12px, 1.9vh, 15px); }
+  .name { font-size: clamp(22px, 3.6vh, 30px); }
+  .num { font-size: 13px; }
+  .next { left: 38%; }
+  .foot { font-size: 11px; }
+}
+@media (max-height: 430px) and (orientation: landscape) { .what { display: none; } .card svg { max-height: 34vh; } }
 </style>
 </head>
 <body>

@@ -142,7 +142,7 @@ const colX = i => GX0 + i * GC;
 const WARN = 1.0, STRIKE = 0.12, HOLD = 1.3, BACK = 0.5;
 const pool = [];
 const events = [];
-let spawnT = 2;
+let spawnT = 0.4;
 function buildBlockRoom() {
   const unitMat = fitMat(rockMat, GC, GC), longMat = fitMat(rockMat, GC * 2, GC);
   const shMat = () => new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0, depthWrite: false });
@@ -162,16 +162,19 @@ function rowLoad(row) { let n = 0; for (const e of events) for (const c of e.cel
 function cellBusy(c, r) { return events.some(e => e.cells.some(q => q[0] === c && q[1] === r)); }
 function spawnEvent() {
   const pj = Math.round((P.pos.z - GZ0) / GC);
+  const lead = WARN + STRIKE;                                   // 出はじめる 1.1びょうご に いる ばしょ
+  const fz = P.pos.z + P.vel.z * lead, fx = clamp(P.pos.x + P.vel.x * lead, -5.9, 5.9);
+  const fj = Math.round((fz - GZ0) / GC);
   for (let tries = 0; tries < 14; tries++) {
-    const row = clamp(pj + Math.floor(rand(-3, 2)), 0, GROWS - 1);
+    const row = clamp(Math.random() < 0.7 ? fj : pj + Math.floor(rand(-3, 2)), 0, GROWS - 1);
     const roll = Math.random(); const type = roll < 0.38 ? 'up' : roll < 0.7 ? 'drop' : 'side';
     let cells, side = 0, n = 1;
     if (type === 'side') {
-      side = Math.random() < 0.5 ? -1 : 1; n = Math.random() < 0.5 ? 1 : 2; cells = [];
+      side = Math.random() < 0.65 ? (fx < 0 ? -1 : 1) : (Math.random() < 0.5 ? -1 : 1); n = Math.random() < 0.55 ? 2 : 1; cells = [];
       for (let k = 0; k < n; k++) cells.push([side < 0 ? k : GCOLS - 1 - k, row]);
     } else {
       let col = Math.floor(Math.random() * GCOLS);
-      if (Math.abs(row - pj) <= 1 && Math.random() < 0.4) col = clamp(Math.floor((P.pos.x - (GX0 - GC / 2)) / GC), 0, GCOLS - 1);
+      if (row === fj && Math.random() < 0.7) col = clamp(Math.floor((fx - (GX0 - GC / 2)) / GC), 0, GCOLS - 1);
       cells = [[col, row]];
     }
     if (cells.some(c => cellBusy(c[0], c[1]))) continue;
@@ -186,7 +189,7 @@ function releaseEvent(e) { e.blk.used = false; e.blk.m.visible = false; e.blk.m.
 function updateBlocks(dt, t) {
   const inRoom = P.pos.z > -1 && P.pos.z < 36 && P.state === 'normal';
   spawnT -= dt;
-  if (spawnT <= 0 && inRoom) { spawnEvent(); spawnT = rand(1.2, 1.7); }
+  if (spawnT <= 0 && inRoom) { spawnEvent(); spawnT = rand(0.55, 0.9); }
   for (const e of events.slice()) {
     e.t += dt; const u = e.t, b = e.blk, m = b.m, z = rowZ(e.row);
     const L = e.n * GC;

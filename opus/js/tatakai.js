@@ -27,7 +27,7 @@ const wallM = (x0, x1, z0, z1, top = 7) => wall(x0, x1, z0, z1, top, -1.2, wallp
 const candles = [];
 const braziers = [];
 const lights = [];
-for (let i = 0; i < 4; i++) { const l = new THREE.PointLight(0xffb060, 14, 13, 1.5); scene.add(l); lights.push(l); }
+for (let i = 0; i < 3; i++) { const l = new THREE.PointLight(0xffb060, 14, 13, 1.5); scene.add(l); lights.push(l); }
 const flameMat = new THREE.MeshBasicMaterial({ color: 0xffd070 });
 function candelabra(x, z) {
   const g = new THREE.Group();
@@ -327,7 +327,8 @@ class Knight {
     if (this.state !== 'wake') this.root.position.y = Math.abs(Math.sin(this.walk)) * 0.05;
     const sw = this.state === 'walk' ? Math.sin(this.walk) * 0.45 : 0;
     m.legs[0].rotation.x = sw; m.legs[1].rotation.x = -sw;
-    m.arms[0].rotation.x = lerp(m.arms[0].rotation.x, this.shield ? -0.9 : -sw * 0.6, dt * 8);
+    m.arms[0].rotation.x = lerp(m.arms[0].rotation.x, this.shield ? 0.8 : -sw * 0.6, dt * 8);
+    if (this.shield) m.shield.rotation.x = -m.arms[0].rotation.x;
     if (this.state === 'walk' || this.state === 'idle') m.arms[1].rotation.x = lerp(m.arms[1].rotation.x, -0.3 + sw * 0.5, dt * 8);
   }
 }
@@ -350,6 +351,11 @@ function nextWave(r) { r.wave++; r.alive = r.waves[r.wave](); if (r.wave > 0) sh
 // ============ 目が光る石像（ボス） ============
 const BOSS_Z = -76;
 const boss = { hp: 24, max: 24, state: 'sleep', t: 0, next: 0, attack: 0, fists: [], eyesOn: 0, dead: false, alive: false };
+function dustTex() {
+  const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d');
+  for (let i = 0; i < 90; i++) { x.fillStyle = `rgba(${200 + rand(-30, 30) | 0},${180 + rand(-30, 20) | 0},${140 + rand(-30, 20) | 0},${rand(0.15, 0.5)})`; x.beginPath(); x.arc(rand(0, 64), rand(0, 64), rand(3, 10), 0, 7); x.fill(); }
+  const tx = new THREE.CanvasTexture(c); tx.wrapS = tx.wrapT = THREE.RepeatWrapping; tx.repeat.set(6, 1); return tx;
+}
 function buildBoss() {
   const g = new THREE.Group(); g.position.set(0, 0, BOSS_Z); g.rotation.y = Math.PI; scene.add(g); boss.g = g;
   const darkStone = new THREE.MeshStandardMaterial({ map: TEX.rock('#7d776b', ['#6f695e', '#8a8478', '#746e63']), roughness: 1, flatShading: true, emissive: 0x0e0c12 });
@@ -418,7 +424,7 @@ function buildBoss() {
     scene.add(f);
     const home = V(s * 4.2, 4.2, BOSS_Z - 0.5);
     f.position.copy(home);
-    const marker = new THREE.Mesh(new THREE.RingGeometry(1.3, 1.9, 28), new THREE.MeshBasicMaterial({ color: 0xff2a1a, transparent: true, opacity: 0.6, side: THREE.DoubleSide, depthWrite: false }));
+    const marker = new THREE.Mesh(new THREE.CircleGeometry(1.5, 28), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.2, side: THREE.DoubleSide, depthWrite: false }));
     marker.rotation.x = -Math.PI / 2; marker.visible = false; scene.add(marker);
     const fo = { g: f, glow, home, marker, state: 'rest', t: 0, target: V(), side: s, from: V() };
     fo.tg = addTarget({ active: () => fo.state === 'stuck' && boss.alive, center: () => fo.g.position.clone(), radius: 1.3, tall: 1.8, aim: false, hit: (d, fr, how) => { damageBoss(how === 'throw' ? 1 : d); fo.glow.material.opacity = 0.9; return true; } });
@@ -440,7 +446,7 @@ function buildBoss() {
   boss.beamSpot.rotation.x = -Math.PI / 2; boss.beamSpot.visible = false; scene.add(boss.beamSpot);
   boss.beamLine = new THREE.Mesh(new THREE.PlaneGeometry(24, 1.6), new THREE.MeshBasicMaterial({ color: 0xff2a1a, transparent: true, opacity: 0.35, depthWrite: false }));
   boss.beamLine.rotation.x = -Math.PI / 2; boss.beamLine.visible = false; scene.add(boss.beamLine);
-  boss.ring = new THREE.Mesh(new THREE.TorusGeometry(1, 0.28, 8, 48), new THREE.MeshBasicMaterial({ color: 0xd8c090, transparent: true, opacity: 0.85 }));
+  boss.ring = new THREE.Mesh(new THREE.TorusGeometry(1, 0.55, 6, 40), new THREE.MeshBasicMaterial({ map: dustTex(), color: 0xcdb48a, transparent: true, opacity: 0.6, depthWrite: false }));
   boss.ring.rotation.x = Math.PI / 2; boss.ring.visible = false; scene.add(boss.ring);
 }
 function damageBoss(d) {
@@ -497,7 +503,7 @@ function updateBoss(dt, t) {
       // ついてくる
       if (f.t < 0.7) { f.target.x = lerp(f.target.x, clamp(P.pos.x, -9, 9), dt * 3); f.target.z = lerp(f.target.z, clamp(P.pos.z, -70, -55), dt * 3); }
       f.marker.visible = true; f.marker.position.set(f.target.x, 0.05, f.target.z);
-      f.marker.material.opacity = 0.4 + Math.sin(t * 20) * 0.25;
+      f.marker.material.opacity = 0.08 + 0.22 * Math.min(1, f.t / 1.2); f.marker.scale.setScalar(1.4 - 0.4 * Math.min(1, f.t / 1.2));
       if (f.t > (fast ? 1.15 : 1.35)) { f.state = 'slam'; f.t = 0; f.from.copy(f.g.position); }
     } else if (f.state === 'slam') {
       f.t += dt; const k = Math.min(1, f.t / 0.16);
@@ -545,10 +551,9 @@ function updateBoss(dt, t) {
     boss.t += dt;
     if (boss.t < dt * 1.5) { boss.beamZ = clamp(P.pos.z, -70, -53); boss.beamDir = Math.random() < 0.5 ? 1 : -1; }
     boss.eyeLight.intensity = 10 + boss.t * 25; boss.eyeMat.color.setHex(Math.floor(t * 16) % 2 ? 0xffffff : 0xff5a1a);
-    boss.beamLine.visible = true; boss.beamLine.position.set(0, 0.04, boss.beamZ); boss.beamLine.material.opacity = 0.2 + Math.sin(t * 18) * 0.15;
     if (boss.t > 1.2) {
       boss.state = 'beam'; boss.t = 0; sfx.beam();
-      showMsg('ビーム！ まえか うしろに にげろ！', 1.2);
+      showMsg('ビームだ！', 1.0);
     }
   } else if (boss.state === 'beam') {
     // 目から でた ビームが 床を 左右に なぞる
@@ -578,12 +583,12 @@ function updateBoss(dt, t) {
     else if (boss.t < T2) { const k = (boss.t - T1) / (T2 - T1); y = 5 * (1 - (1 - k) * (1 - k)); if (boss.t - dt < T1) { sfx.whoosh(); showMsg('とんだ！ おちたら ジャンプで よけろ！', 1.2); } }
     else if (boss.t < T3) { const k = (boss.t - T2) / (T3 - T2); y = 5 * (1 - k * k); }
     boss.g.position.y = y; boss.jumpY = Math.max(0, y);
-    if (boss.t >= T3) { boss.state = 'stomp'; boss.t = 0; boss.g.position.set(0, 0, BOSS_Z); boss.jumpY = 0; sfx.stomp(); addShake(0.6); burst(V(0, 0.3, BOSS_Z + 3), 'dust', 26, 8, 0.5, { up: 0.3 }); burst(V(0, 0.5, BOSS_Z + 3), 'stone', 10, 6, 0.3); boss.ringR = 3; boss.ring.visible = true; boss.ringHit = false; }
+    if (boss.t >= T3) { boss.state = 'stomp'; boss.t = 0; boss.g.position.set(0, 0, BOSS_Z); boss.jumpY = 0; sfx.stomp(); addShake(0.6); burst(V(0, 0.5, BOSS_Z + 3), 'dust', 30, 9, 0.8, { up: 0.35, grow: 2.5, life: 1.2, g: -1 }); burst(V(0, 0.5, BOSS_Z + 3), 'stone', 10, 6, 0.3); boss.ringR = 3; boss.ring.visible = true; boss.ringHit = false; }
   } else if (boss.state === 'stomp') {
     boss.t += dt; boss.ringR += dt * (fast ? 11 : 9);
     boss.ring.position.set(0, 0.3, BOSS_Z); boss.ring.scale.set(boss.ringR, boss.ringR, 1 + boss.t);
-    boss.ring.material.opacity = clamp(1.1 - boss.ringR / 30, 0.2, 0.85);
-    if (Math.random() < 0.7) { const a = Math.PI * rand(0.15, 0.85); burst(V(Math.cos(a) * boss.ringR, 0.3, BOSS_Z + Math.sin(a) * boss.ringR), 'dust', 2, 2, 0.35, { up: 0.6 }); }
+    boss.ring.material.opacity = clamp(0.75 - boss.ringR / 40, 0.15, 0.6);
+    for (let i = 0; i < 2; i++) { const a = Math.PI * rand(0.1, 0.9); burst(V(Math.cos(a) * boss.ringR, 0.4, BOSS_Z + Math.sin(a) * boss.ringR), 'dust', 1, 1.5, rand(0.5, 0.9), { up: 0.5, grow: 2.2, life: 0.9, g: -1 }); }
     const d = Math.hypot(P.pos.x, P.pos.z - BOSS_Z);
     if (!boss.ringHit && P.state === 'normal' && Math.abs(d - boss.ringR) < 0.6 && P.pos.y < 0.7) { boss.ringHit = true; hurt(12, V(0, 0, BOSS_Z)); }
     if (boss.ringR > 30) { boss.ring.visible = false; boss.state = 'idle'; boss.next = fast ? 1.0 : 1.6; }
@@ -626,7 +631,7 @@ function buildMansion() {
   platform(0, 0, -29, 5.6, 14, 1.2, floorWood);
   const rug2 = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 13), fitMat(carpetMat, 2.4, 13, 2.4)); rug2.rotation.x = -Math.PI / 2; rug2.position.set(0, 0.01, -28.5); scene.add(rug2);
   wallM(-3.4, -2.8, -22, -35); wallM(2.8, 3.4, -22, -35);
-  addPickup('axe', 1.9, 0, -25.5); addPickup('axe', -3.2, 0, -37.5); addPickup('axe', 3.2, 0, -37.5);
+  addPickup('axe', 1.9, 0, -25.5); addPickup('axe', -3.2, 0, -37.5);
   addCheckpoint(0, 0, -23.5, { sideX: 1.8, radius: 1.8 });
   candelabra(-2.3, -27); candelabra(2.3, -31);
   painting(-2.75, 3.3, -29, Math.PI / 2, 200); painting(2.75, 3.3, -25, -Math.PI / 2, 120);
@@ -663,7 +668,7 @@ function buildMansion() {
   for (let i = 0; i < 400; i++) { const a = rand(0, Math.PI * 2), e = rand(0.15, 1.2), r = 150; pts.push(Math.cos(a) * Math.cos(e) * r, Math.sin(e) * r, Math.sin(a) * Math.cos(e) * r - 60); }
   starG.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
   scene.add(new THREE.Points(starG, new THREE.PointsMaterial({ color: 0xffffff, size: 0.6, fog: false })));
-  addPickup('bazooka', -6, 0, -57); addPickup('bazooka', 6, 0, -57); addPickup('bazooka', -9, 0, -63); addPickup('bazooka', 9, 0, -63);
+  addPickup('bazooka', -6, 0, -57); addPickup('bazooka', 6, 0, -57);
   // 石像を てらす かがり火
   for (const s of [-1, 1]) {
     const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.8, 0.45, 0.6, 12), MAT.iron); bowl.position.set(s * 6.2, 1.6, -71.5); scene.add(bowl);
@@ -707,7 +712,7 @@ function onRespawn() {
 
 start({
   id: 'tatakai', name: 'たたかい', controls: 'action', next: null,
-  how: 'ようかんの まものを たおして すすめ！<br>けん・おの・バズーカを ひろって つかおう。<br>よろいは たてで まもる。うしろから、なんども たたく、おので、たてを こわせ！',
+  how: 'ようかんの まものを たおして すすめ！<br>ぶきは ちかづいて「ひろう」ボタン。<br>はこを なげると まわりの てきを まとめて ふきとばせる！<br>よろいは たてで まもる。うしろから、なんども たたく、おので、たてを こわせ！',
   build() {
     buildMansion();
     P.pos.set(0, 0, -0.5); setCheckpoint(P.pos, 0); P.facing = 0;

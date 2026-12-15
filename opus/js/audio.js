@@ -63,6 +63,7 @@ export const sfx = {
   beam() { noise(0.9, 0.2, 2500); tone(150, 0.9, 'sawtooth', 0.12, 50); },
   stomp() { noise(0.5, 0.5, 300); tone(50, 0.5, 'sine', 0.35, -20); },
   bossHit() { tone(120, 0.3, 'square', 0.18, -60); noise(0.3, 0.3, 1200); },
+  sad() { [392, 370, 349, 330].forEach((f, i) => tone(f, i === 3 ? 0.7 : 0.28, 'triangle', 0.14, i === 3 ? -40 : 0, i * 0.3)); },
   win() { [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.2, 'square', 0.1, 0, i * 0.13)); },
 };
 

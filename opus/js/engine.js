@@ -17,9 +17,9 @@ export const $ = id => document.getElementById(id);
 const canvas = $('game');
 export const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
 const isPhone = Math.min(screen.width, screen.height) < 500;
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isPhone ? 1.5 : 1.75));
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isPhone ? 1.3 : 1.6));
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 
 export const scene = new THREE.Scene();
@@ -167,7 +167,7 @@ export function groundY(x, z, maxY = 999, ignore = null) {
 const particles = [];
 const pGeo = { box: new THREE.BoxGeometry(1, 1, 1), ball: new THREE.SphereGeometry(1, 8, 6) };
 export const pMat = {
-  dust: new THREE.MeshStandardMaterial({ color: 0xd8c0a0, roughness: 1 }),
+  dust: new THREE.MeshLambertMaterial({ color: 0xd8c0a0, transparent: true, opacity: 0.55, depthWrite: false }),
   splash: new THREE.MeshStandardMaterial({ color: 0xd8f4ff, roughness: 0.2 }),
   wood: new THREE.MeshStandardMaterial({ color: 0xb07a45, roughness: 0.9 }),
   stone: new THREE.MeshStandardMaterial({ color: 0x8d8378, roughness: 1 }),
@@ -180,6 +180,7 @@ export const pMat = {
 };
 const confColors = [0xff4d4d, 0xffd23f, 0x3fb7ff, 0x5ee06a, 0xff7ae0].map(c => new THREE.MeshBasicMaterial({ color: c, side: THREE.DoubleSide }));
 export function burst(pos, type, n, speed = 4, size = 0.15, opts = {}) {
+  n = Math.min(n, Math.max(0, MAXP - particles.length));
   for (let i = 0; i < n; i++) {
     const conf = type === 'confetti';
     const mat = conf ? confColors[i % confColors.length] : pMat[type];
@@ -193,7 +194,42 @@ export function burst(pos, type, n, speed = 4, size = 0.15, opts = {}) {
     particles.push({ m, v, life, max: life, s, g: opts.g ?? 14, grow: opts.grow || 0, conf, spin: V(rand(-8, 8), rand(-8, 8), rand(-8, 8)) });
   }
 }
+let MAXP = 260;
+// 当たった時の パッと ひろがる わっか＋ほし
+const fxPool = [];
+const fxGeo = new THREE.RingGeometry(0.55, 0.8, 24), starGeo = new THREE.CircleGeometry(0.5, 4);
+export function hitFx(pos, color = 0xffffff, size = 1.2) {
+  let f = fxPool.find(x => x.t <= 0);
+  if (!f) {
+    if (fxPool.length > 10) return;
+    const ring = new THREE.Mesh(fxGeo, new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, depthTest: false, side: THREE.DoubleSide }));
+    const star = new THREE.Mesh(starGeo, new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, depthTest: false, side: THREE.DoubleSide }));
+    ring.renderOrder = star.renderOrder = 10; scene.add(ring); scene.add(star);
+    f = { ring, star, t: 0 }; fxPool.push(f);
+  }
+  f.t = 0.28; f.size = size; f.ring.position.copy(pos); f.star.position.copy(pos);
+  f.ring.material.color.setHex(color); f.star.material.color.setHex(color === 0xffffff ? 0xfff27a : color);
+  f.star.rotation.z = rand(0, 3); f.ring.visible = f.star.visible = true;
+  burst(pos, 'spark', 6, 5, 0.08, { life: 0.3, g: 0 });
+}
+function updateFx(dt) {
+  for (const f of fxPool) {
+    if (f.t <= 0) continue;
+    f.t -= dt; const k = 1 - Math.max(0, f.t) / 0.28;
+    f.ring.quaternion.copy(camera.quaternion); f.star.quaternion.copy(camera.quaternion); f.star.rotateZ(f.star.rotation.z);
+    f.ring.scale.setScalar(f.size * (0.4 + k * 1.4)); f.ring.material.opacity = 1 - k;
+    f.star.scale.setScalar(f.size * (k < 0.3 ? k / 0.3 : 1 - (k - 0.3) / 0.7) * 1.3); f.star.material.opacity = 1 - k * 0.6;
+    if (f.t <= 0) f.ring.visible = f.star.visible = false;
+  }
+}
+let flashEl = null;
+export function dmgFlash() {
+  if (!flashEl) { flashEl = document.createElement('div'); flashEl.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:5;box-shadow:inset 0 0 120px 40px rgba(255,30,20,.75);opacity:0;transition:opacity .35s'; document.body.appendChild(flashEl); }
+  flashEl.style.transition = 'none'; flashEl.style.opacity = '1';
+  requestAnimationFrame(() => { flashEl.style.transition = 'opacity .45s'; flashEl.style.opacity = '0'; });
+}
 function updateParticles(dt) {
+  updateFx(dt);
   for (let i = particles.length - 1; i >= 0; i--) {
     const p = particles[i];
     p.life -= dt;
@@ -223,7 +259,7 @@ export function addShake(v) { FX.shake = Math.max(FX.shake, v); }
 export const robot = makeRobot();
 scene.add(robot.root); scene.add(robot.blob);
 export const P = {
-  pos: V(), vel: V(), facing: 0, r: 0.42, h: 1.9,
+  pos: V(), vel: V(), facing: 0, r: 0.42, h: 1.9, safeY: 0,
   onGround: false, ground: null, coyote: 0, jumpBuf: 0,
   hp: 100, maxHp: 100, inv: 0, state: 'normal', baseState: 'normal',
   pose: 'stand', poseT: 0,
@@ -305,13 +341,20 @@ function updatePickups(dt, time) {
   for (const p of pickups) {
     if (!p.active) { if (p.cool > 0) { p.cool -= dt; if (p.cool <= 0) { p.active = true; p.g.visible = true; } } continue; }
     p.g.rotation.y = time * 2; p.g.position.y = p.home.y + 0.9 + Math.sin(time * 3) * 0.12;
-    if (P.state === 'normal' && P.pos.distanceTo(p.home) < 1.3 && P.weapon !== p.kind) {
+  }
+}
+function nearPickup() {
+  let best = null, bd = 1.7;
+  for (const p of pickups) { if (!p.active || P.weapon === p.kind) continue; const d = Math.hypot(P.pos.x - p.home.x, P.pos.z - p.home.z); if (d < bd && Math.abs(P.pos.y - p.home.y) < 1.2) { best = p; bd = d; } }
+  return best;
+}
+function takePickup(p) {
+  {
       const old = P.weapon;
       equip(p.kind); sfx.pick();
       showMsg({ sword: 'けんを ひろった！', axe: 'おのを ひろった！', bazooka: 'バズーカを ひろった！' }[p.kind], 1.2);
       p.active = false; p.g.visible = false;
       if (old) { const back = pickups.find(q => q.kind === old && !q.active); if (back) { back.active = true; back.g.visible = true; } }
-    }
   }
 }
 
@@ -424,12 +467,13 @@ function playerPhysics(dt) {
   P.pos.z += dz; collide('z', dz);
   P.onGround = false; P.ground = null;
   P.pos.y += dy; collide('y', dy);
+  if (P.onGround) P.safeY = P.pos.y;
   if (!wasGround && P.onGround && P.vel.y === 0 && dy < -0.12) { sfx.land(); P.land = 0.15; burst(P.pos.clone().setY(P.pos.y + 0.05), 'dust', 4, 2, 0.12, { up: 0.3 }); }
 }
 
 export function hurt(amount, from, knock = 7) {
   if (!canHurt()) return false;
-  P.hp -= amount; P.inv = 1.0; addShake(0.2);
+  P.hp -= amount; P.inv = 1.0; addShake(0.25); dmgFlash(); hitFx(P.pos.clone().add(V(0, 1.2, 0)), 0xff5a3a, 1.3);
   if (P.state === 'normal') {
     const d = P.pos.clone().sub(from).setY(0); if (d.lengthSq() < 0.001) d.set(0, 0, 1);
     d.normalize(); P.vel.x = d.x * knock; P.vel.z = d.z * knock; P.vel.y = 5;
@@ -442,15 +486,16 @@ export function heal(n) { P.hp = Math.min(P.maxHp, P.hp + n); updateHud(); }
 export function flatten(text = 'ペッチャンコ！', dmg = 20) {
   if (P.state !== 'normal' && P.state !== 'script') return;
   P.state = 'flat'; P.flatT = 0; P.flatFrom.copy(P.pos); P.flatFacing = P.facing;
-  P.hp -= dmg; updateHud();
+  P.hp -= dmg; updateHud(); dmgFlash();
   if (P.held) breakCarry(P.held);
   sfx.flat(); addShake(0.3); showMsg(text, 1.4);
   setTimeout(() => sfx.flutter(), 1250);
 }
 export function fall(dmg = 15) {
   if (P.state !== 'normal' && P.state !== 'script') return;
-  if (P.fallKind === 'water') { burst(V(P.pos.x, P.killY + 0.1, P.pos.z), 'splash', 18, 6, 0.2); sfx.splash(); showMsg('ザブーン！', 1.2); }
-  else { sfx.hurt(); showMsg('おちた〜！', 1.2); }
+  if (P.fallKind === 'water') { burst(V(P.pos.x, P.killY + 0.1, P.pos.z), 'splash', 18, 6, 0.2); sfx.splash(); showMsg('ザブーン… あ〜あ', 1.6); }
+  else { showMsg('あ〜あ… おちちゃった', 1.6); }
+  setTimeout(() => sfx.sad(), 250);
   P.hp -= dmg; updateHud();
   if (P.held) { const c = P.held; P.held = null; resetCarry(c); }
   P.state = 'sink'; P.flatT = 0; P.flatFrom.copy(P.pos);
@@ -463,7 +508,7 @@ let onRespawnHook = null;
 export function setOnRespawn(fn) { onRespawnHook = fn; }
 export function setCheckpoint(pos, facing = null) { P.checkpoint.copy(pos); if (facing !== null) P.checkFacing = facing; }
 function respawn() {
-  P.pos.copy(P.checkpoint); P.vel.set(0, 0, 0); P.facing = P.checkFacing; P.onGround = false;
+  P.pos.copy(P.checkpoint); P.vel.set(0, 0, 0); P.facing = P.checkFacing; P.onGround = false; P.safeY = P.pos.y;
   P.state = P.baseState; P.inv = 1.5; P.pose = 'stand';
   robot.body.scale.set(1, 1, 1); robot.root.rotation.set(0, 0, 0);
   if (onRespawnHook) onRespawnHook();
@@ -483,6 +528,7 @@ function playerActions() {
   const dir = V(-Math.sin(P.facing), 0, -Math.cos(P.facing));
   if (input.pressed('grab')) {
     if (P.held) { if (!(P.held.onDrop && P.held.onDrop())) throwCarry(); }
+    else if (nearPickup()) takePickup(nearPickup());
     else {
       let best = null, bd = 1.9;
       for (const c of carries) {
@@ -517,21 +563,36 @@ function meleeCheck() {
     if (!t.active() || t.melee === false) continue;
     const c = t.center(); const to = c.clone().sub(P.pos); const dy = c.y - (P.pos.y + 1); to.y = 0; const d = to.length();
     if (Math.abs(dy) > (t.tall || 1.3)) continue;
-    if (d < info[0] + t.radius * 0.6 && (d < 0.8 || to.normalize().dot(dir) > 0.25)) { if (t.hit(info[1], P.pos.clone(), P.weapon || 'punch')) any = true; }
+    if (d < info[0] + t.radius * 0.6 && (d < 0.8 || to.normalize().dot(dir) > 0.25)) { if (t.hit(info[1], P.pos.clone(), P.weapon || 'punch')) { any = true; hitFx(c.clone().lerp(P.pos.clone().setY(c.y), 0.3), 0xffffff, P.weapon === 'axe' ? 1.6 : 1.2); } }
   }
-  if (any) addShake(0.12);
+  if (any) { addShake(0.12); FX.stop = 0.06; }
+}
+// はこが あたると まわりの 敵を まとめて ふきとばす
+function crateSplash(pos) {
+  sfx.crate(); sfx.slam(); addShake(0.35); hitFx(pos, 0xffd24a, 2.6);
+  burst(pos, 'wood', 14, 7, 0.25); burst(pos, 'dust', 12, 5, 0.5, { up: 0.4, grow: 1.5 });
+  let n = 0;
+  for (const t of targets) {
+    if (!t.active()) continue;
+    const ctr = t.center(); const d = Math.hypot(ctr.x - pos.x, ctr.z - pos.z);
+    if (d < 3.4 && Math.abs(ctr.y - pos.y) < 3) { if (t.hit(3, pos.clone(), 'throw')) n++; }
+  }
+  if (n >= 2) showMsg(n + 'たい まとめて ドカーン！', 1.2);
 }
 function throwCarry() {
   const c = P.held; if (!c) return;
   P.held = null; c.state = 'fly'; c.t = 0;
-  const dir = V(-Math.sin(P.facing), 0, -Math.cos(P.facing));
+  let dir = V(-Math.sin(P.facing), 0, -Math.cos(P.facing));
+  let best = null, bs = 0.6;
+  for (const t of targets) { if (!t.active() || t.aim === false) continue; const to = t.center().sub(P.pos).setY(0); const d = to.length(); if (d < 2 || d > 12) continue; const al = to.normalize().dot(dir); if (al > bs) { bs = al; best = to; } }
+  if (best) dir = best;
   c.vel.copy(dir).multiplyScalar(11).add(V(P.vel.x * 0.3, 4.5, P.vel.z * 0.3));
   c.m.position.copy(P.pos).add(V(0, 2.3, 0)).addScaledVector(dir, 0.6);
   sfx.throw(); P.atkT = 0.2;
 }
 let grabLabel = '';
 function updateCarries(dt) {
-  const lab = P.held ? 'はなす' : 'つかむ';
+  const lab = P.held ? 'はなす' : (P.state === 'normal' && nearPickup()) ? 'ひろう' : 'つかむ';
   if (lab !== grabLabel) { grabLabel = lab; const b = $('btnGrab'); if (b) { b.textContent = lab; b.setAttribute('aria-label', lab); b.classList.toggle('release', !!P.held); } }
   for (const c of carries) {
     if (c.state === 'held') {
@@ -548,9 +609,10 @@ function updateCarries(dt) {
         if (!t.active()) continue;
         const ctr = t.center(); const k = clamp(ctr.clone().sub(prev).dot(seg) / segL2, 0, 1);
         const q = prev.clone().addScaledVector(seg, k);
-        if (q.distanceTo(ctr) < t.radius + 0.85) { t.hit(2, q.clone().sub(c.vel.clone().multiplyScalar(0.05)), 'throw'); hit = true; }
+        if (q.distanceTo(ctr) < t.radius + 0.85) { t.hit(2, q.clone().sub(c.vel.clone().multiplyScalar(0.05)), 'throw'); c.direct = t; hit = true; }
       }
       if (hit || c.m.position.y < P.killY || (c.t > 0.05 && pointInSolid(c.m.position, 0.3))) {
+        if (c.kind === 'crate' && c.m.position.y > P.killY) crateSplash(c.m.position.clone());
         if (c.m.position.y < P.killY && P.fallKind === 'water') burst(c.m.position, 'splash', 8, 4, 0.15);
         if (c.breakable) breakCarry(c);
         else { // こわれない物は下に落ちて止まる
@@ -586,7 +648,8 @@ function animateRobot(dt, time) {
     const t = P.flatT;
     R.root.rotation.order = 'YXZ';
     const faceCam = Math.atan2(R.root.position.x - camera.position.x, R.root.position.z - camera.position.z);
-    const gy0 = groundY(P.flatFrom.x, P.flatFrom.z, P.flatFrom.y + 0.5);
+    let gy0 = groundY(P.flatFrom.x, P.flatFrom.z, P.flatFrom.y + 0.5);
+    if (Math.abs(gy0 - P.flatFrom.y) > 0.6) gy0 = P.flatFrom.y;
     if (t < 0.9) {
       const k = Math.min(1, t / 0.12);
       R.body.scale.set(lerp(1, 1.35, k), lerp(1, 1.2, k), lerp(1, 0.05, k));
@@ -607,7 +670,13 @@ function animateRobot(dt, time) {
     return;
   }
   R.root.rotation.order = 'XYZ';
-  if (P.state === 'sink') { R.root.position.y = P.flatFrom.y - P.flatT * 3; R.root.rotation.z = P.flatT * 2; return; }
+  if (P.state === 'sink') {
+    const t = P.flatT;
+    if (P.fallKind === 'water') { R.root.position.set(P.flatFrom.x, P.flatFrom.y - Math.min(t * 1.2, 2.2), P.flatFrom.z); R.root.rotation.set(0, P.facing + Math.sin(t * 6) * 0.3, Math.sin(t * 5) * 0.2); if (Math.random() < 0.3) burst(V(P.flatFrom.x, P.flatFrom.y + 0.1, P.flatFrom.z), 'splash', 1, 1.5, 0.1); }
+    else { R.root.position.y = P.flatFrom.y - t * t * 4; R.root.rotation.set(Math.sin(t * 7) * 0.3, P.facing, t * 1.5); }
+    R.arms[0].rotation.set(Math.PI + Math.sin(t * 14) * 0.5, 0, -0.3); R.arms[1].rotation.set(Math.PI - Math.sin(t * 14) * 0.5, 0, 0.3);
+    return;
+  }
   if (P.state === 'pop') {
     const k = P.flatT / 0.35; const s = k < 0.6 ? lerp(0.06, 1.25, k / 0.6) : lerp(1.25, 1, (k - 0.6) / 0.4);
     const w = lerp(1.3, 1, Math.min(1, k * 1.5));
@@ -631,7 +700,7 @@ function animateRobot(dt, time) {
     switch (P.pose) {
       case 'hang': setLimbs(Math.sin(t * 3) * 0.3 + 0.2, -Math.sin(t * 3) * 0.3 + 0.2, -3.05, -3.05, 0.1, -0.1, 20); break;
       case 'jump': setLimbs(-0.7, 0.3, -2.6, -2.6, -0.4, 0.4); break;
-      case 'climb': { const s = Math.sin(t * 10); setLimbs(s * 0.6 - 0.2, -s * 0.6 - 0.2, -2.2 - s * 0.6, -2.2 + s * 0.6, 0, 0, 20); R.body.rotation.x = -0.45; break; }
+      case 'climb': { const s = Math.sin(t * 10); setLimbs(s * 0.6 - 0.2, -s * 0.6 - 0.2, 2.4 + s * 0.6, 2.4 - s * 0.6, 0, 0, 20); R.body.rotation.x = -0.45; break; }
       case 'slide': setLimbs(-1.3, -1.3, -1.8 + Math.sin(t * 20) * 0.5, -1.8 - Math.sin(t * 20) * 0.5, -0.6, 0.6, 20); R.body.rotation.x = 0.35; break;
       case 'cheer': setLimbs(0, 0, -2.9 + Math.sin(t * 12) * 0.3, -2.9 - Math.sin(t * 12) * 0.3, -0.5, 0.5); R.body.position.y = Math.abs(Math.sin(t * 6)) * 0.25; break;
       case 'run': { const s = Math.sin(t * 14); setLimbs(s * 0.8, -s * 0.8, -s * 0.7, s * 0.7, 0, 0, 30); R.body.position.y = Math.abs(s) * 0.07; break; }
@@ -677,7 +746,7 @@ function animateRobot(dt, time) {
 
 // ============ カメラ ============
 const camPos = V(0, 6, 11), camLook = V();
-let camSnap = true;
+let camSnap = true, fallCam = null;
 export function snapCamera() { camSnap = true; }
 // ============ カメラと主人公のあいだの壁を すけさせる ============
 const occRay = new THREE.Raycaster();
@@ -719,6 +788,12 @@ function updateCamera(dt) {
     desired = V(focus.x - fx * cam.dist * wide - rx * keep, focus.y + cam.height * wide, focus.z - fz * cam.dist * wide - rz * keep);
     look = V(focus.x + fx * cam.look - rx * keep * 0.7, focus.y + cam.lookUp, focus.z + fz * cam.look - rz * keep * 0.7);
   }
+  // おちていく時は カメラを とめて 上から 見おろす（ざんねん…）
+  const falling = (P.state === 'normal' && !P.onGround && P.pos.y < P.safeY - 2.6) || (P.state === 'sink' && P.fallKind !== 'water');
+  if (falling && !cam.custom) {
+    if (!fallCam) fallCam = V(P.pos.x + (camPos.x - P.pos.x) * 0.3, P.safeY + 6, P.pos.z + (camPos.z - P.pos.z) * 0.35);
+    desired = fallCam; look = robot.root.position.clone();
+  } else if (P.state !== 'sink') fallCam = null;
   if (camSnap) { camPos.copy(desired); camLook.copy(look); camSnap = false; }
   camPos.lerp(desired, Math.min(1, dt * 5));
   camLook.lerp(look, Math.min(1, dt * 8));
@@ -830,7 +905,10 @@ export function start(stage) {
   $('btnAgain').onclick = () => location.reload();
   let last = performance.now();
   const loop = now => {
-    const dt = Math.min(0.05, (now - last) / 1000); last = now;
+    const raw = Math.min(0.05, (now - last) / 1000); last = now;
+    let dt = raw;
+    if (FX.stop > 0) { FX.stop -= raw; dt = raw * 0.15; }   // ヒットストップ
+    perfWatch(raw);
     update(dt);
     renderer.render(scene, camera);
     requestAnimationFrame(loop);
@@ -838,6 +916,21 @@ export function start(stage) {
   requestAnimationFrame(loop);
 }
 
+// おもいときは 自動で 画質を下げる
+let perfT = 0, perfN = 0, perfLevel = 0;
+function perfWatch(dt) {
+  if (mode !== 'play' || perfLevel >= 2) return;
+  perfT += dt; perfN++;
+  if (perfT > 3) {
+    const avg = perfT / perfN; perfT = 0; perfN = 0;
+    if (avg > 1 / 40) {
+      perfLevel++;
+      if (perfLevel === 1) { renderer.setPixelRatio(Math.min(renderer.getPixelRatio(), 1)); MAXP = 140; }
+      else { renderer.shadowMap.enabled = false; scene.traverse(o => { if (o.material) o.material.needsUpdate = true; }); MAXP = 90; }
+      resize();
+    }
+  }
+}
 function update(dt) {
   clock += dt;
   for (const w of waters) { w.userData.tex.offset.x = clock * 0.01; w.userData.tex.offset.y = clock * 0.015; }
@@ -869,7 +962,7 @@ function update(dt) {
       if (P.flatT > 0.35) respawn();
     } else if (P.state === 'sink') {
       P.flatT += dt;
-      if (P.flatT > 0.9) { P.state = 'pop'; P.flatT = 0; P.pos.copy(P.checkpoint); sfx.pop(); }
+      if (P.flatT > 1.7) { P.state = 'pop'; P.flatT = 0; P.pos.copy(P.checkpoint); sfx.pop(); fallCam = null; }
     }
     if (P.atkT > 0 && P.state !== 'normal') P.atkT = 0;
   } else if (mode === 'cont') {
@@ -886,4 +979,4 @@ function update(dt) {
 }
 
 // テスト用
-window.__game = { P, input, cam, state, targets, carries, solids, scene, camera, renderer, stageClear, hurt, flatten };
+window.__game = { hitFx, P, input, cam, state, targets, carries, solids, scene, camera, renderer, stageClear, hurt, flatten };

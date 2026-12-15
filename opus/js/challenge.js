@@ -152,7 +152,7 @@ function pickTarget(dx, dz) {
   return best;
 }
 function doJump(long = false) {
-  REACH = long ? 7.0 : 4.3;
+  REACH = long ? 5.6 : 4.3;
   const mv = moveVector(); const hasDir = mv.m > 0.25;
   const dx = hasDir ? mv.x / mv.m : -Math.sin(P.facing), dz = hasDir ? mv.z / mv.m : -Math.cos(P.facing);
   const j = pickTarget(dx, dz);
@@ -162,7 +162,7 @@ function doJump(long = false) {
     startFlight(() => islandTop(j, clock).add(V(lx, 0, lz)), long ? 0.75 : JUMP_T, long ? 2.4 : 1.6, () => { off.x = lx; off.z = lz; landIsland(j); });
   } else if (hasDir) {
     // とおすぎて とどかない：みじかく とぶだけ。島の上なら おりる、水の上なら ザブーン
-    const far = long ? 5.5 : 3.6; const tgt = P.pos.clone().add(V(dx * far, 0, dz * far));
+    const far = long ? 4.6 : 3.6; const tgt = P.pos.clone().add(V(dx * far, 0, dz * far));
     startFlight(() => tgt, long ? 0.7 : 0.5, long ? 1.6 : 1.0, () => {
       for (let i = 0; i < ISL.length; i++) {
         const c = islandTop(i, clock);
@@ -206,14 +206,7 @@ function buildSlope() {
   // 上の台
   const top = pad(7, 4.5, TOP_Y, 1.2); top.position.z = TOP_Z - 2.2;
   for (const s of [-1, 1]) { const c = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.35, TOP_Y - WATER_Y, 8), MAT.iron); c.position.set(s * 3, (TOP_Y + WATER_Y) / 2, TOP_Z - 2.2); scene.add(c); }
-  // レーンの予告ランプ
-  for (let i = 0; i < 3; i++) {
-    const lamp = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.15, 0.6), new THREE.MeshBasicMaterial({ color: 0x333333 }));
-    const p = slopePos(SL.len - 0.6, laneX[i]); lamp.position.set(p.x, p.y + 0.15, p.z); lamp.rotation.x = SL.ang; scene.add(lamp);
-    lampMeshes.push(lamp);
-  }
 }
-const lampMeshes = [];
 const barrelGeo = new THREE.CylinderGeometry(0.62, 0.62, 1.3, 16);
 const barrelMat = new THREE.MeshStandardMaterial({ map: TEX.wood(), color: 0xc98a4a, roughness: 0.8 });
 function spawnBarrel(lane) {
@@ -246,8 +239,6 @@ function buildRopes() {
     r.pivot = new THREE.Group(); r.pivot.position.set(0, ROPE.py, r.z); scene.add(r.pivot);
     const line = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, ROPE.L, 8), ropeMat); line.position.y = -ROPE.L / 2; r.pivot.add(line);
     const knot = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 8), ropeMat); knot.position.y = -ROPE.L; r.pivot.add(knot);
-    r.mark = new THREE.Mesh(new THREE.TorusGeometry(0.55, 0.07, 8, 24), new THREE.MeshBasicMaterial({ color: 0xffe066 }));
-    r.mark.position.y = -ROPE.L; r.pivot.add(r.mark);
   }
   // ゴールの台とブザー
   const gp = pad(7, 7, TOP_Y, 1.2); gp.position.z = GOAL_Z - 3.2;
@@ -391,15 +382,13 @@ function update(dt, t, playing) {
   }
   // ロープをうごかす
   for (const r of ropes) {
-    r.pivot.rotation.x = -ropeAng(r, t);
-    const isNext = phase === 'ropes' && ((hang < 0 && r === ropes[0]) || (hang >= 0 && ropes.indexOf(r) === hang + 1));
-    r.mark.visible = isNext && !flight;
+    r.pivot.rotation.x = ropeAng(r, t);
   }
   // 樽のランプ
-  for (let i = 0; i < 3; i++) lampMeshes[i].material.color.setHex(slope.warnT > 0 && slope.warnLane === i && Math.floor(t * 10) % 2 === 0 ? 0xff3a2a : 0x333333);
   // カメラ
   if (phase === 'islands') cam.custom = f => ({ pos: V(f.x * 0.5, f.y + 5.2, f.z + 8), look: V(f.x * 0.6, f.y + 0.8, f.z - 3.5) });
   else if (phase === 'slope') cam.custom = f => ({ pos: V(f.x * 0.4, f.y + 4.5, f.z + 9), look: V(f.x * 0.5, f.y + 2.4, f.z - 4) });
+  else if (phase === 'goal') cam.custom = f => ({ pos: V(4.5, f.y + 4.2, f.z + 6.5), look: V(0, f.y + 1.4, f.z - 2.5) });
   else cam.custom = f => ({ pos: V(11, f.y + 2.2, f.z - 4), look: V(0, f.y + 1.2, f.z - 4) });
 
   if (!playing) return;
@@ -413,14 +402,16 @@ function update(dt, t, playing) {
     if (ol > R) { off.x *= R / ol; off.z *= R / ol; }
     P.pos.copy(islandTop(cur, t)); P.pos.x += off.x; P.pos.z += off.z;
     if (mv.m > 0.2) { let dy = Math.atan2(-mv.x, -mv.z) - P.facing; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); P.facing += dy * Math.min(1, dt * 14); P.pose = 'run'; } else P.pose = 'stand';
-    // おす→はなすで ジャンプ。ながおし(0.35秒)で 大ジャンプ
-    if (input.jump && !prevJump) chargeT = 0;
-    if (input.jump) { chargeT += dt; }
-    const ch = input.jump ? Math.min(1, chargeT / 0.35) : 0;
-    chargeRing.visible = ch > 0.05; chargeRing.position.set(P.pos.x, P.pos.y + 0.06, P.pos.z);
-    chargeRing.scale.setScalar(0.4 + ch * 0.9); chargeRing.material.color.setHex(ch >= 1 ? 0xff7a1a : 0xffe066);
-    if (ch >= 1 && !chargeFull) { chargeFull = true; sfx.check(); }
-    if (!input.jump && prevJump) { doJump(chargeT >= 0.35); chargeT = 0; chargeFull = false; chargeRing.visible = false; }
+    // おして はなすと ジャンプ。おしたままに すると 大ジャンプ
+    if (input.jump && !prevJump) { chargeT = 0; chargeFull = false; }
+    if (input.jump && !chargeFull) {
+      chargeT += dt;
+      const ch = Math.min(1, chargeT / 0.3);
+      chargeRing.visible = true; chargeRing.position.set(P.pos.x, P.pos.y + 0.06, P.pos.z); chargeRing.scale.setScalar(0.4 + ch * 0.9);
+      if (chargeT >= 0.3) { chargeFull = true; chargeRing.visible = false; doJump(true); }
+    }
+    if (!input.jump && prevJump && !chargeFull) { chargeRing.visible = false; doJump(false); }
+    if (!input.jump) chargeRing.visible = false;
     prevJump = !!input.jump;
     if (P.pos.y < -0.7) fall(10);
   } else if (phase === 'slope') {
@@ -469,7 +460,7 @@ function enterRopes() {
 // ============ はじまり ============
 start({
   id: 'challenge', name: 'チャレンジ', controls: 'action', noWeapon: true, next: 'tanken.html',
-  how: 'スティックで しまの はしまで いって ジャンプ！<br>ジャンプボタンを ながおしすると 大ジャンプ。<br>ゆれる しまは すぐ にげて。<br>さかは うえに スワイプを れんだ！ ロープは タップ！',
+  how: 'スティックで しまの はしまで いって ジャンプ！<br>ジャンプボタンを おしたままに すると 大ジャンプ。<br>ゆれる しまは すぐ にげて。<br>さかは うえに スワイプを れんだ！ ロープは タップ！',
   build() {
     buildWorld(); buildCrowd(); buildIslands(); buildSlope(); buildRopes();
     // スタートの台
@@ -480,7 +471,7 @@ start({
     input.onTap = onTap; input.onSwipe = onSwipe;
     setOnRespawn(onRespawn);
   },
-  onStart() { showMsg('エリア1 うきしま！', 1.8); setPhaseMode(); showHint('ジャンプは おして はなす。ながおしで 大ジャンプ！ ゆれる島は すぐ にげて'); },
+  onStart() { showMsg('エリア1 うきしま！', 1.8); setPhaseMode(); showHint('ジャンプ！ おしたままだと 大ジャンプ！ ゆれる島は すぐ にげて'); },
   update,
 });
 
@@ -492,5 +483,5 @@ window.__ch = {
     if (phase === 'ropes') return hang < 0 ? grabGood(0) : releaseGood(ropes[hang], clock);
     return false;
   },
-  tap: onTap, swipe: onSwipe, isl: j => islandTop(j, clock), get off() { return off; }, pick: (dx, dz, long) => { const r = REACH; REACH = long ? 7.0 : 4.3; const j = pickTarget(dx, dz); REACH = r; return j; },
+  tap: onTap, swipe: onSwipe, isl: j => islandTop(j, clock), get off() { return off; }, pick: (dx, dz, long) => { const r = REACH; REACH = long ? 5.6 : 4.3; const j = pickTarget(dx, dz); REACH = r; return j; },
 };

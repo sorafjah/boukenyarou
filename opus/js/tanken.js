@@ -135,70 +135,57 @@ function updateSpikes(dt, t) {
 }
 
 // ============ コウモリ ============
-// ============ のびるブロックの 大広間（入口の すぐあと） ============
+// ============ ゆか全面が ブロックの かくし格子（入口の すぐあと） ============
+// ゆか全体が 2.8×2.8 の マス目。ときどき 数マスだけ 急に 柱が とびだす。
 const blocks = [];
-const BR_X = 6;
+const GC = 2.8, GCOLS = 4, GROWS = 6, GZ0 = 19.6;
 function buildBlockRoom() {
   const blockMat = new THREE.MeshStandardMaterial({ map: TEX.rock('#7a6a58', ['#6a5a4a', '#8a7a66', '#5e5042']), roughness: 0.9, flatShading: true });
-  const tileMat = new THREE.MeshStandardMaterial({ color: 0x4a4038, roughness: 0.8 });
-  const edgeMat = new THREE.MeshBasicMaterial({ color: 0x1a1410 });
-  const rows = [19, 15.2, 11.4, 7.6, 3.8];
-  rows.forEach((z, k) => {
-    if (k % 2 === 0) {
-      // ゆかの 4まいの タイルから 柱が ビョーン
-      for (let i = 0; i < 4; i++) {
-        const x = -4.2 + i * 2.8;
-        const tile = new THREE.Mesh(new THREE.BoxGeometry(2.7, 0.05, 2.8), tileMat); tile.position.set(x, 0.03, z); scene.add(tile);
-        for (const [w, d, ox, oz] of [[2.72, 0.06, 0, 1.4], [2.72, 0.06, 0, -1.4], [0.06, 2.8, 1.36, 0], [0.06, 2.8, -1.36, 0]]) { const e = new THREE.Mesh(new THREE.BoxGeometry(w, 0.07, d), edgeMat); e.position.set(x + ox, 0.035, z + oz); scene.add(e); }
-        const m = new THREE.Mesh(new THREE.BoxGeometry(2.6, 2.6, 2.7), blockMat); m.castShadow = true; m.position.set(x, -1.32, z); scene.add(m);
-        const sol = addSolid(m, 2.6, 2.6, 2.7, { kind: 'wall' }); sol.disabled = true; occluders.push(m);
-        blocks.push({ type: 'pillar', m, sol, x, z, tile, ph: [0, 2.5, 1.2, 3.7][(i + k) % 4] + k * 0.4, on: false });
-      }
-    } else {
-      // 左右の かべから かべが ビョーン
-      for (const side of [-1, 1]) {
-        const m = new THREE.Mesh(new THREE.BoxGeometry(4.6, 2.6, 2.6), blockMat); m.castShadow = true;
-        const hide = side * (BR_X + 2.3);
-        m.position.set(hide, 1.3, z); scene.add(m);
-        const sol = addSolid(m, 4.6, 2.6, 2.6, { kind: 'wall' }); sol.disabled = true; occluders.push(m);
-        const hole = new THREE.Mesh(new THREE.PlaneGeometry(2.65, 2.65), edgeMat); hole.position.set(side * (BR_X - 0.01), 1.3, z); hole.rotation.y = -side * Math.PI / 2; scene.add(hole);
-        blocks.push({ type: 'push', m, sol, side, hide, z, ph: (side > 0 ? 2.5 : 0) + k * 0.7, on: false });
-      }
-    }
-  });
+  // ゆか全面の マス目（1まいの 絵で かるく）
+  const cv = document.createElement('canvas'); cv.width = cv.height = 128;
+  const c = cv.getContext('2d'); c.fillStyle = '#4e443a'; c.fillRect(0, 0, 128, 128);
+  c.strokeStyle = '#1a1410'; c.lineWidth = 8; c.strokeRect(0, 0, 128, 128);
+  c.strokeStyle = 'rgba(255,255,255,0.06)'; c.lineWidth = 2; c.strokeRect(8, 8, 112, 112);
+  const tex = new THREE.CanvasTexture(cv); tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.repeat.set(GCOLS, GROWS); tex.colorSpace = THREE.SRGBColorSpace;
+  const gridMat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.9 });
+  const fw = GC * GCOLS, fd = GC * GROWS;
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(fw, fd), gridMat);
+  floor.rotation.x = -Math.PI / 2; floor.position.set(0, 0.03, GZ0 - (GROWS - 1) * GC / 2); floor.receiveShadow = true; scene.add(floor);
+  for (let k = 0; k < GROWS; k++) for (let i = 0; i < GCOLS; i++) {
+    const x = (i - (GCOLS - 1) / 2) * GC, z = GZ0 - k * GC;
+    const m = new THREE.Mesh(new THREE.BoxGeometry(GC - 0.1, 2.6, GC - 0.1), blockMat); m.position.set(x, -1.4, z); scene.add(m);
+    const sol = addSolid(m, GC - 0.1, 2.6, GC - 0.1, { kind: 'wall' }); sol.disabled = true; occluders.push(m);
+    blocks.push({ m, sol, x, z, k, i, on: false, warned: false, cyc: -1, act: false });
+  }
 }
-// ビョーンと のびて ちょっと ゆれる
-const boing = k => k <= 0 ? 0 : k >= 1 ? 1 : 1 + Math.sin(k * 9) * Math.exp(-k * 5) * 0.3 - Math.exp(-k * 10) * (1 - k);
-// 1しゅう 5びょう：0〜2.2 しずか、2.2〜3.2 ぐぐっと よびどうさ、3.2〜 ビョーン、4.4〜 もどる
-const BP = 5;
+const BP = 6.5;      // 1しゅう
+// くりかえしごとに、各列で 2マスだけ えらぶ（のこり2マスは あんぜん）
+const pickCells = (k, n) => { const a = Math.floor(((Math.sin(k * 12.9898 + n * 78.233) * 43758.5453) % 1 + 1) % 1 * 6); const pairs = [[0, 1], [0, 2], [0, 3], [1, 2], [1, 3], [2, 3]]; return pairs[a % 6]; };
 function updateBlocks(dt, t) {
   const near = P.pos.z > -2 && P.pos.z < 24;
+  const rowDone = {};
   for (const b of blocks) {
-    const u = ((t + b.ph) % BP + BP) % BP;
-    let k = 0; const warn = u > 2.2 && u < 3.2;
-    if (warn) k = 0.06 * ((u - 2.2) / 1.0);            // すこし せりだして ガタガタ
-    else if (u >= 3.2 && u < 4.4) k = boing((u - 3.2) / 0.45);
-    else if (u >= 4.4) k = Math.max(0, 1 - (u - 4.4) / 0.5);
-    const rising = u >= 3.2 && u < 3.45;
+    const tt = t + b.k * 1.3;
+    const n = Math.floor(tt / BP), u = tt - n * BP;
+    const mine = pickCells(b.k, n).includes(b.i);
+    // 0〜3.6 しずか、3.6〜4.5 よこく、4.5 急に とびだす、〜6.0 たつ、〜6.5 すっと さがる
+    let h = 0, warn = false, rising = false;
+    if (mine) {
+      if (u >= 3.6 && u < 4.5) { warn = true; h = 0.05 * ((u - 3.6) / 0.9); }
+      else if (u >= 4.5 && u < 6.0) { h = Math.min(1, (u - 4.5) / 0.1); rising = u < 4.62; }
+      else if (u >= 6.0) h = Math.max(0, 1 - (u - 6.0) / 0.5);
+    }
     if (warn && !b.warned && near) { b.warned = true; sfx.creak(); }
     if (!warn) b.warned = false;
-    if (rising && !b.on && near) { sfx.boing(); addShake(0.06); }
-    b.on = u >= 3.2 && u < 4.7;
-    const jit = warn ? Math.sin(t * 45) * 0.05 * ((u - 2.2) / 1.0 + 0.3) : 0;
-    if (warn && near && Math.random() < dt * 6) burst(b.type === 'pillar' ? V(b.x + rand(-1.2, 1.2), 0.1, b.z + rand(-1.2, 1.2)) : V(b.side * (BR_X - 0.2), rand(0.3, 2.4), b.z + rand(-1, 1)), 'dust', 1, 1, 0.2, { up: 0.6, life: 0.6 });
-    if (b.type === 'pillar') {
-      b.m.position.y = -1.32 + k * 2.6; b.m.position.x = b.x + jit; b.tile.position.x = b.x + jit;
-      if (rising && P.state === 'normal' && Math.abs(P.pos.x - b.x) < 1.3 + P.r * 0.6 && Math.abs(P.pos.z - b.z) < 1.35 + P.r * 0.6 && P.pos.y < b.m.position.y + 1.5) {
-        if (hurt(18, V(b.x, 0, b.z + 2), 6)) { P.vel.y = 13; showMsg('ビョーン！', 0.9); }
-      }
-    } else {
-      b.m.position.x = b.hide - b.side * (k * 4.6) + jit;
-      if (rising && P.state === 'normal' && Math.abs(P.pos.z - b.z) < 1.3 + P.r * 0.6 && P.pos.y < 2.6) {
-        const edge = b.m.position.x - b.side * 2.3;
-        if ((b.side < 0 && P.pos.x < edge + P.r) || (b.side > 0 && P.pos.x > edge - P.r)) { if (hurt(18, V(b.side * 8, 0, P.pos.z), 12)) showMsg('ドン！', 0.8); }
-      }
+    if (rising && !b.on && near) { sfx.boing(); addShake(0.08); }
+    b.on = u >= 4.5 && u < 6.0 && mine;
+    const jit = warn ? Math.sin(t * 45) * 0.05 * ((u - 3.6) / 0.9 + 0.3) : 0;
+    if (warn && near && Math.random() < dt * 5) burst(V(b.x + rand(-1.2, 1.2), 0.1, b.z + rand(-1.2, 1.2)), 'dust', 1, 1, 0.2, { up: 0.6, life: 0.6 });
+    b.m.position.set(b.x + jit, -1.4 + h * 2.6, b.z);
+    if (rising && P.state === 'normal' && Math.abs(P.pos.x - b.x) < GC / 2 + P.r * 0.4 && Math.abs(P.pos.z - b.z) < GC / 2 + P.r * 0.4 && P.pos.y < b.m.position.y + 1.5) {
+      if (hurt(18, V(b.x, 0, b.z + 2), 6)) { P.vel.y = 13; showMsg('ビョーン！', 0.9); }
     }
-    b.sol.disabled = k < 0.6; refreshSolid(b.sol);
+    b.sol.disabled = h < 0.6; refreshSolid(b.sol);
   }
 }
 

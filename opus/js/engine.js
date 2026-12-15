@@ -810,10 +810,12 @@ export function snapCamera() { camSnap = true; }
 const occRay = new THREE.Raycaster();
 const occFaded = new Map();
 function fadeOccluders(focus) {
-  const origin = V(focus.x, focus.y + 1.2, focus.z);
-  const dir = origin.clone().sub(camera.position); const len = dir.length();
   const hitSet = new Set();
-  if (len > 0.5) {
+  const rx = Math.cos(cam.yaw) * 0.45, rz = -Math.sin(cam.yaw) * 0.45;
+  for (const [hy, sd] of [[1.4, 0], [0.3, 0], [0.9, 1], [0.9, -1]]) {
+    const origin = V(focus.x + rx * sd, focus.y + hy, focus.z + rz * sd);
+    const dir = origin.clone().sub(camera.position); const len = dir.length();
+    if (len < 0.5) continue;
     dir.divideScalar(len);
     occRay.set(camera.position, dir); occRay.far = len - 0.3;
     const hits = occRay.intersectObjects(occluders, false);

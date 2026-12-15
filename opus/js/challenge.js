@@ -214,7 +214,8 @@ function spawnBarrel(lane) {
   const m = new THREE.Mesh(barrelGeo, barrelMat); m.rotation.z = Math.PI / 2; m.castShadow = true; g.add(m);
   for (const x of [-0.45, 0.45]) { const r = new THREE.Mesh(new THREE.TorusGeometry(0.63, 0.05, 6, 20), MAT.iron); r.rotation.y = Math.PI / 2; r.position.x = x; g.add(r); }
   scene.add(g);
-  barrels.push({ g, inner: m, lane, s: SL.len + 0.5, v: 6.5, out: 0 });
+  barrels.push({ g, inner: m, lane, s: SL.len - 0.6, v: 0, out: 0, drop: 0.25, wait: 0.6 });
+  sfx.thud();
 }
 
 // ============ エリア3：ターザンロープ ============
@@ -435,19 +436,23 @@ function update(dt, t, playing) {
     // 樽
     if (slope.s > 2) {
       slope.spawnT -= dt;
-      if (slope.spawnT < 0.8 && slope.warnLane < 0) { slope.warnLane = Math.random() < 0.8 ? slope.lane : Math.floor(rand(0, 3)); slope.warnT = 0.8; }
+      if (slope.spawnT < 0.8 && slope.warnLane < 0) { slope.warnLane = Math.random() < 0.8 ? slope.lane : Math.floor(rand(0, 3)); slope.warnT = 0.8; sfx.rattle(); }
       if (slope.spawnT <= 0) { spawnBarrel(slope.warnLane); slope.warnLane = -1; slope.spawnT = rand(0.6, 1.1); }
     }
     slope.warnT -= dt;
     for (let i = barrels.length - 1; i >= 0; i--) {
       const b = barrels[i];
-      b.v = Math.min(9, b.v + 3 * dt); b.s -= b.v * dt;
-      const p = slopePos(b.s, laneX[b.lane]);
+      // うえに ドスンと あらわれて → ちょっと とまって → ころがりだす
+      let lift = 0;
+      if (b.drop > 0) { b.drop -= dt; lift = Math.max(0, b.drop / 0.25) ** 2 * 4; if (b.drop <= 0) { addShake(0.08); burst(slopePos(b.s, laneX[b.lane]).add(V(0, 0.2, 0)), 'dust', 6, 2, 0.25, { up: 0.4 }); } }
+      else if (b.wait > 0) { b.wait -= dt; b.g.rotation.z = Math.sin(clock * 30) * 0.05; if (b.wait <= 0) { b.v = 5.5; sfx.roll(); } }
+      else { b.v = Math.min(9, b.v + 3 * dt); b.s -= b.v * dt; }
+      const p = slopePos(b.s, laneX[b.lane]); p.y += lift;
       if (b.s < 0) { b.out += dt; p.z += b.out * 4; p.y -= b.out * b.out * 14; }
       b.g.position.set(p.x, p.y + 0.62, p.z);
       b.inner.rotation.x -= b.v * dt / 0.62;
       b.g.rotation.x = SL.ang;
-      if (Math.abs(laneX[b.lane] - slope.x) < 1.2 && Math.abs(b.s - slope.s) < 0.9 && b.s > 0) { flatten('ペッチャンコ！', 15, { tilt: SL.ang }); }
+      if (b.drop <= 0 && Math.abs(laneX[b.lane] - slope.x) < 1.2 && Math.abs(b.s - slope.s) < 0.9 && b.s > 0) { flatten('ペッチャンコ！', 15, { tilt: SL.ang }); }
       if (p.y < WATER_Y) { burst(V(p.x, WATER_Y, p.z), 'splash', 10, 5, 0.2); scene.remove(b.g); barrels.splice(i, 1); }
     }
     if (slope.s >= SL.len) {

@@ -25,6 +25,24 @@ function noise(dur, vol = 0.2, lp = 1200, delay = 0) {
   const g = ctx.createGain(); g.gain.value = vol;
   s.connect(f).connect(g).connect(ctx.destination); s.start(t);
 }
+// はくしゅ 1つ（ノイズを 帯域フィルタで まるく）
+let clapBuf = null;
+function clap(at, vol) {
+  if (!clapBuf) { const n = Math.floor(ctx.sampleRate * 0.12); clapBuf = ctx.createBuffer(1, n, ctx.sampleRate); const d = clapBuf.getChannelData(0); for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1); }
+  const s = ctx.createBufferSource(); s.buffer = clapBuf; s.playbackRate.value = 0.8 + Math.random() * 0.4;
+  const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 1000 + Math.random() * 600; f.Q.value = 1.2;
+  const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, at); g.gain.exponentialRampToValueAtTime(vol, at + 0.005); g.gain.exponentialRampToValueAtTime(0.0005, at + 0.1);
+  s.connect(f).connect(g).connect(ctx.destination); s.start(at); s.stop(at + 0.12);
+}
+// 「ワーッ」（ノイズを 声っぽい 帯域で ふくらませる）
+function crowd(at, dur) {
+  const n = Math.floor(ctx.sampleRate * dur); const b = ctx.createBuffer(1, n, ctx.sampleRate); const d = b.getChannelData(0);
+  let last = 0; for (let i = 0; i < n; i++) { last = last * 0.97 + (Math.random() * 2 - 1) * 0.03; d[i] = last * 6; }
+  const s = ctx.createBufferSource(); s.buffer = b;
+  const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 650; f.Q.value = 0.9;
+  const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, at); g.gain.linearRampToValueAtTime(0.12, at + 0.25); g.gain.linearRampToValueAtTime(0.0001, at + dur);
+  s.connect(f).connect(g).connect(ctx.destination); s.start(at);
+}
 export const sfx = {
   jump() { tone(320, 0.15, 'square', 0.08, 400); },
   land() { noise(0.06, 0.08, 500); },
@@ -48,19 +66,12 @@ export const sfx = {
   rumble() { noise(1.2, 0.25, 220); },
   check() { tone(523, 0.1, 'square', 0.08); tone(784, 0.15, 'square', 0.08, 0, 0.1); },
   buzzer() { tone(220, 0.8, 'sawtooth', 0.18); tone(223, 0.8, 'square', 0.1); },
-  // かんせい：パチパチ はくしゅ ＋ 「ワーッ」と いう こえ
+  // かんせい：やわらかい はくしゅ ＋ 「ワーッ」と いう こえ
   cheer() {
-    for (let i = 0; i < 26; i++) noise(0.035, 0.12 + Math.random() * 0.08, 2500 + Math.random() * 2500, Math.random() * 1.3);
-    if (ctx) {
-      const t0 = ctx.currentTime;
-      for (const f of [220, 277, 330, 440]) {
-        const o = ctx.createOscillator(), g = ctx.createGain(), bp = ctx.createBiquadFilter();
-        o.type = 'sawtooth'; o.frequency.setValueAtTime(f * (1 + (Math.random() - 0.5) * 0.04), t0); o.frequency.linearRampToValueAtTime(f * 1.12, t0 + 0.5);
-        bp.type = 'bandpass'; bp.frequency.value = 900; bp.Q.value = 1.5;
-        g.gain.setValueAtTime(0.0001, t0); g.gain.linearRampToValueAtTime(0.018, t0 + 0.15); g.gain.exponentialRampToValueAtTime(0.0005, t0 + 1.0);
-        o.connect(bp).connect(g).connect(ctx.destination); o.start(t0); o.stop(t0 + 1.05);
-      }
-    }
+    if (!ctx) return;
+    const t0 = ctx.currentTime;
+    for (let i = 0; i < 34; i++) clap(t0 + Math.random() * 1.6, 0.05 + Math.random() * 0.04);
+    crowd(t0, 1.6);
   },
   grabRope() { tone(300, 0.1, 'triangle', 0.15, 200); },
   whoosh() { noise(0.3, 0.15, 2500); },
@@ -71,7 +82,12 @@ export const sfx = {
   crumble() { noise(0.5, 0.25, 500); },
   gate() { noise(1.2, 0.25, 300); tone(60, 1.0, 'sine', 0.2, 20); },
   idol() { [784, 988, 1175, 1568].forEach((f, i) => tone(f, 0.25, 'triangle', 0.1, 0, i * 0.09)); },
-  bat() { for (let i = 0; i < 3; i++) tone(2400 + i * 300, 0.05, 'square', 0.04, -800, i * 0.06); },
+  bat() { for (let i = 0; i < 4; i++) { noise(0.07, 0.12, 500, i * 0.09); tone(160, 0.06, 'sine', 0.06, -60, i * 0.09); } tone(3200, 0.12, 'sine', 0.025, 600, 0.1); },
+  creak() { tone(110, 0.9, 'sawtooth', 0.05, 30); noise(0.9, 0.08, 300); },
+  boing() { tone(140, 0.35, 'triangle', 0.2, 260); noise(0.15, 0.2, 500); },
+  thud() { tone(90, 0.2, 'sine', 0.22, -40); noise(0.12, 0.18, 500); },
+  rattle() { for (let i = 0; i < 5; i++) tone(200 + Math.random() * 80, 0.05, 'square', 0.04, 0, i * 0.08); },
+  roll() { noise(0.6, 0.1, 250); },
   beamCharge() { tone(200, 1.1, 'sawtooth', 0.08, 900); },
   beam() { noise(0.9, 0.2, 2500); tone(150, 0.9, 'sawtooth', 0.12, 50); },
   stomp() { noise(0.5, 0.5, 300); tone(50, 0.5, 'sine', 0.35, -20); },

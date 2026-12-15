@@ -253,7 +253,9 @@ class Knight {
       if (how === 'axe') { this.breakShield(); }
       else {
         sfx.clank(); burst(this.pos.clone().add(V(0, 1.3, 0)).addScaledVector(fd, 0.6), 'spark', 8, 4, 0.07, { life: 0.3, g: 0 });
-        if (!state._shieldTip) { state._shieldTip = true; showMsg('たてで ふせがれた！ うしろか おので！', 2.2); }
+        this.blocks = (this.blocks || 0) + 1;
+        if (this.blocks >= 3) { this.breakShield(); return true; }
+        if (!state._shieldTip) { state._shieldTip = true; showMsg('たてが かたい！ なんども うつと こわれる', 2.4); }
         P.vel.addScaledVector(toF, 5);
         if (this.state === 'statue' || this.state === 'idle' || this.state === 'walk') { this.state = 'wind'; this.t = 0.5; }
         return true;
@@ -314,7 +316,7 @@ class Knight {
         this.state = 'idle'; this.cd = rand(1.4, 2.2); m.eyes.material.color.setHex(0x55aaff);
       }
     } else if (alive) {
-      turn(3.5);   // ゆっくり向く（うしろに まわれる）
+      turn(1.5);   // ゆっくり向く（うしろに まわれる）
       if (dist > 1.9) { this.pos.addScaledVector(toP.clone().normalize(), 1.35 * dt); this.walk += dt * 5; this.state = 'walk'; }
       else if (this.cd <= 0) { this.state = 'wind'; this.t = 0.8; }
       else this.state = 'idle';
@@ -553,7 +555,7 @@ function buildMansion() {
   platform(0, 0, -29, 5.6, 14, 1.2, floorWood);
   const rug2 = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 13), fitMat(carpetMat, 2.4, 13, 2.4)); rug2.rotation.x = -Math.PI / 2; rug2.position.set(0, 0.01, -28.5); scene.add(rug2);
   wallM(-3.4, -2.8, -22, -35); wallM(2.8, 3.4, -22, -35);
-  addPickup('axe', 1.9, 0, -25.5);
+  addPickup('axe', 1.9, 0, -25.5); addPickup('axe', -3.2, 0, -37.5); addPickup('axe', 3.2, 0, -37.5);
   addCheckpoint(0, 0, -23.5, { sideX: 1.8, radius: 1.8 });
   candelabra(-2.3, -27); candelabra(2.3, -31);
   painting(-2.75, 3.3, -29, Math.PI / 2, 200); painting(2.75, 3.3, -25, -Math.PI / 2, 120);
@@ -634,7 +636,7 @@ function onRespawn() {
 
 start({
   id: 'tatakai', name: 'たたかい', controls: 'action', next: null,
-  how: 'ようかんの まものを たおして すすめ！<br>けん・おの・バズーカを ひろって つかおう。<br>よろいは たてで まもる。うしろから か、おので たてを こわせ！',
+  how: 'ようかんの まものを たおして すすめ！<br>けん・おの・バズーカを ひろって つかおう。<br>よろいは たてで まもる。うしろから、なんども たたく、おので、たてを こわせ！',
   build() {
     buildMansion();
     P.pos.set(0, 0, -0.5); setCheckpoint(P.pos, 0); P.facing = 0;

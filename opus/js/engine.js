@@ -35,7 +35,7 @@ function resize() {
   const w = window.innerWidth, h = window.innerHeight;
   renderer.setSize(w, h, false);
   camera.aspect = w / h;
-  camera.fov = (w / h) < 1.6 ? 62 : 55;
+  const asp = w / h; camera.fov = asp < 1 ? Math.min(80, 55 + (1 - asp) * 60) : asp < 1.6 ? 62 : 55;
   camera.updateProjectionMatrix();
 }
 window.addEventListener('resize', resize); resize();
@@ -584,20 +584,22 @@ function animateRobot(dt, time) {
   if (P.state !== 'normal') R.body.visible = true;
   if (P.state === 'flat') {
     const t = P.flatT;
-    R.body.scale.set(1.35, 0.06, 1.35);
-    if (t < 0.5) R.root.rotation.set(0, P.facing, 0);
+    R.body.scale.set(1.3, 1.15, 0.05);   // 前後にぺったんこ（カメラに むかって、からだと顔が見える）
+    const faceCam = Math.atan2(R.root.position.x - camera.position.x, R.root.position.z - camera.position.z);
+    if (t < 0.5) R.root.rotation.set(0, faceCam, 0);
     else {
       const k = t - 0.5;
       R.root.position.set(P.flatFrom.x + Math.sin(k * 3.2) * 1.4, P.flatFrom.y + 0.2 + Math.min(k * 2.2, 3) + Math.sin(k * 6) * 0.25, P.flatFrom.z + k * 0.8);
-      R.root.rotation.set(Math.sin(k * 6) * 0.7 + 1.2, P.facing + k * 2, Math.cos(k * 4) * 0.5);
+      R.root.rotation.set(Math.sin(k * 5) * 0.25, faceCam + Math.sin(k * 3) * 0.6, Math.sin(k * 4) * 0.5);
     }
     return;
   }
   if (P.state === 'sink') { R.root.position.y = P.flatFrom.y - P.flatT * 3; R.root.rotation.z = P.flatT * 2; return; }
   if (P.state === 'pop') {
     const k = P.flatT / 0.35; const s = k < 0.6 ? lerp(0.06, 1.25, k / 0.6) : lerp(1.25, 1, (k - 0.6) / 0.4);
-    const w = lerp(1.35, 1, Math.min(1, k * 1.5));
-    R.body.scale.set(w, s, w); R.root.rotation.set(0, P.facing, 0); return;
+    const w = lerp(1.3, 1, Math.min(1, k * 1.5));
+    R.body.scale.set(w, lerp(1.15, 1, Math.min(1, k * 1.5)), s);
+    R.root.rotation.set(0, Math.atan2(P.pos.x - camera.position.x, P.pos.z - camera.position.z), 0); return;
   }
   if (P.state === 'dead') { R.root.rotation.x = lerp(R.root.rotation.x, -1.4, dt * 5); return; }
   R.root.rotation.set(0, P.facing, 0);
@@ -641,7 +643,7 @@ function animateRobot(dt, time) {
   if (P.weapon === 'bazooka' && !P.held) a1 = -1.4;
   if (P.atkT > 0) {
     const k = 1 - P.atkT / atkTime();
-    if (P.weapon === 'sword' || P.weapon === 'axe') { a1 = k < 0.3 ? lerp(0, -2.8, k / 0.3) : lerp(-2.8, 0.4, (k - 0.3) / 0.7); a1z = k < 0.3 ? 0 : -0.5; }
+    if (P.weapon === 'sword' || P.weapon === 'axe') { a1 = k < 0.3 ? lerp(0, -2.3, k / 0.3) : k < 0.55 ? lerp(-2.3, -0.7, (k - 0.3) / 0.25) : lerp(-0.7, 0, (k - 0.55) / 0.45); a1z = 0; }
     else if (P.weapon === 'bazooka') a1 = -1.4 - Math.sin(k * Math.PI) * 0.4;
     else a1 = k < 0.5 ? lerp(0, -1.6, k / 0.5) : lerp(-1.6, 0, (k - 0.5) / 0.5);
   }
@@ -687,7 +689,7 @@ function updateCamera(dt) {
   let desired, look;
   if (cam.custom) { const c = cam.custom(focus); desired = c.pos; look = c.look; }
   else {
-    const wide = camera.aspect < 1.6 ? 1.12 : 1;
+    const wide = camera.aspect < 1 ? 1.4 : camera.aspect < 1.6 ? 1.12 : 1;
     const fx = -Math.sin(cam.yaw), fz = -Math.cos(cam.yaw);
     // 進む方向と直角の向きは、主人公にゆるくついていく
     const rx = Math.cos(cam.yaw), rz = -Math.sin(cam.yaw);

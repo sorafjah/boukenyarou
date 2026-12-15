@@ -1,6 +1,6 @@
 // ステージ1 チャレンジ：タップ・スワイプで アスレチック
 import {
-  THREE, sfx, V, rand, clamp, lerp, scene, hemi, sun, sunOffset, input, P, robot, cam, MAT, TEX, fitMat, canvasTex,
+  THREE, moveVector, sfx, V, rand, clamp, lerp, scene, hemi, sun, sunOffset, input, P, robot, cam, MAT, TEX, fitMat, canvasTex,
   water, burst, showMsg, showHint, addShake, fall, flatten, setCheckpoint, setOnRespawn, stageClear, start, state,
 } from './engine.js';
 
@@ -131,23 +131,49 @@ function buildIslands() {
     isl.mesh = islandMesh(isl.r);
   }
   // ねらう島の目印
-  ring = new THREE.Mesh(new THREE.TorusGeometry(1.0, 0.1, 8, 28), new THREE.MeshBasicMaterial({ color: 0x3fe060 }));
-  ring.rotation.x = Math.PI / 2; scene.add(ring);
-  arrow = new THREE.Mesh(new THREE.ConeGeometry(0.35, 0.7, 4), new THREE.MeshBasicMaterial({ color: 0x3fe060 }));
-  arrow.rotation.x = Math.PI; scene.add(arrow);
 }
-let ring, arrow;
-// ちかくに来て(よこの ずれが小さい)、しずむ前なら のりうつれる
-function islandGood(j, t) {
-  const b = islandTop(j, t + JUMP_T);
-  const dx = b.x - P.pos.x, dz = b.z - P.pos.z;
-  if (Math.hypot(dx, dz) > 5.6 || b.y < -0.3) return false;
-  const k = ISL[j].sink; if (k) { const u = sinkU(t + JUMP_T, k[1]); if (u > SHAKE0 - 0.3 && u < SINK_P - 0.1) return false; }
-  return true;
+// 島の上での立ち位置（自分でスティックで うごく）
+const off = { x: 0, z: 0 };
+const REACH = 2.7;   // 島の ふちから これぐらい ちかければ のりうつれる
+const islandR = i => (ISL[i].pad ? 2.6 : ISL[i].r);
+function pickTarget(dx, dz) {
+  let best = -1, bs = -9;
+  for (let j = 0; j < ISL.length; j++) {
+    if (j === cur) continue;
+    const b = islandTop(j, clock + JUMP_T);
+    const ex = b.x - P.pos.x, ez = b.z - P.pos.z, d = Math.hypot(ex, ez);
+    if (d > islandR(j) + REACH || b.y < -0.3) continue;
+    const al = (ex * dx + ez * dz) / (d || 1);
+    if (al < 0.45) continue;
+    const sc = al - d * 0.05; if (sc > bs) { bs = sc; best = j; }
+  }
+  return best;
+}
+function doJump() {
+  const mv = moveVector(); const hasDir = mv.m > 0.25;
+  const dx = hasDir ? mv.x / mv.m : -Math.sin(P.facing), dz = hasDir ? mv.z / mv.m : -Math.cos(P.facing);
+  const j = pickTarget(dx, dz);
+  sfx.jump();
+  if (j >= 0) {
+    const lx = -dx * Math.min(0.6, islandR(j) * 0.4), lz = -dz * Math.min(0.6, islandR(j) * 0.4);
+    startFlight(() => islandTop(j, clock).add(V(lx, 0, lz)), JUMP_T, 1.6, () => { off.x = lx; off.z = lz; landIsland(j); });
+  } else if (hasDir) {
+    // とおすぎて とどかない：みじかく とぶだけ。島の上なら おりる、水の上なら ザブーン
+    const tgt = P.pos.clone().add(V(dx * 2.3, 0, dz * 2.3));
+    startFlight(() => tgt, 0.5, 1.0, () => {
+      for (let i = 0; i < ISL.length; i++) {
+        const c = islandTop(i, clock);
+        if (Math.hypot(c.x - P.pos.x, c.z - P.pos.z) < islandR(i) + 0.15 && c.y > -0.3) { off.x = P.pos.x - c.x; off.z = P.pos.z - c.z; if (i !== cur) landIsland(i); else P.pose = 'stand'; return; }
+      }
+      fall(10);
+    });
+  } else {
+    startFlight(() => islandTop(cur, clock).add(V(off.x, 0, off.z)), 0.35, 0.7, () => { P.pose = 'stand'; });
+  }
 }
 
 // ============ エリア2：すべる坂 ============
-const SL = { z0: -41.2, len: 22, ang: 25 * Math.PI / 180 };
+const SL = { z0: -41.2, len: 44, ang: 25 * Math.PI / 180 };
 const slopePos = (s, x) => V(x, s * Math.sin(SL.ang), SL.z0 - s * Math.cos(SL.ang));
 const TOP_Y = SL.len * Math.sin(SL.ang);
 const TOP_Z = SL.z0 - SL.len * Math.cos(SL.ang);
@@ -192,7 +218,7 @@ function spawnBarrel(lane) {
   const m = new THREE.Mesh(barrelGeo, barrelMat); m.rotation.z = Math.PI / 2; m.castShadow = true; g.add(m);
   for (const x of [-0.45, 0.45]) { const r = new THREE.Mesh(new THREE.TorusGeometry(0.63, 0.05, 6, 20), MAT.iron); r.rotation.y = Math.PI / 2; r.position.x = x; g.add(r); }
   scene.add(g);
-  barrels.push({ g, inner: m, lane, s: SL.len + 0.5, v: 5.5, out: 0 });
+  barrels.push({ g, inner: m, lane, s: SL.len + 0.5, v: 6.5, out: 0 });
 }
 
 // ============ エリア3：ターザンロープ ============
@@ -217,7 +243,7 @@ function buildRopes() {
     r.pivot = new THREE.Group(); r.pivot.position.set(0, ROPE.py, r.z); scene.add(r.pivot);
     const line = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, ROPE.L, 8), ropeMat); line.position.y = -ROPE.L / 2; r.pivot.add(line);
     const knot = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 8), ropeMat); knot.position.y = -ROPE.L; r.pivot.add(knot);
-    r.mark = new THREE.Mesh(new THREE.TorusGeometry(0.55, 0.07, 8, 24), new THREE.MeshBasicMaterial({ color: 0x3fe060 }));
+    r.mark = new THREE.Mesh(new THREE.TorusGeometry(0.55, 0.07, 8, 24), new THREE.MeshBasicMaterial({ color: 0xffe066 }));
     r.mark.position.y = -ROPE.L; r.pivot.add(r.mark);
   }
   // ゴールの台とブザー
@@ -232,9 +258,10 @@ let buzzer;
 
 // ============ 台本の動き ============
 let phase = 'islands';
+let prevJump = false;
 let cur = 0, lastSafe = 0;
 let flight = null;    // { from, target(), T, t, h, onEnd, pose }
-let slope = { s: 0, v: 0, lane: 1, x: 0, spawnT: 2.5, warnLane: -1, warnT: 0 };
+let slope = { cp: 0, s: 0, v: 0, lane: 1, x: 0, spawnT: 2.5, warnLane: -1, warnT: 0 };
 let hang = -1;
 let buzzed = false;
 
@@ -250,21 +277,14 @@ function updateFlight(dt) {
   if (k >= 1) { flight = null; f.onEnd && f.onEnd(); }
 }
 
+function setPhaseMode() {
+  input.setMode(phase === 'islands' ? 'action' : 'tap');
+  document.body.classList.toggle('jumpOnly', phase === 'islands');
+}
 function onTap() {
   if (state.mode !== 'play' || P.state !== 'script' || flight) return;
   if (phase === 'islands') {
-    const j = cur + 1; if (j >= ISL.length) return;
-    const t = clock;
-    const aim = islandTop(j, t);
-    if (islandGood(j, t)) {
-      sfx.jump();
-      startFlight(() => islandTop(j, clock), JUMP_T, 1.6, () => landIsland(j));
-    } else {
-      // まだ とおい／しずみそう：その場で ぴょんと はねるだけ（おちない）
-      const here = P.pos.clone();
-      startFlight(() => { const c = islandTop(cur, clock); return c; }, 0.35, 0.7, () => { P.pose = 'stand'; });
-      showHint(ISL[j].sink && sinkU(t, ISL[j].sink[1]) > SHAKE0 - 0.3 ? 'ゆれてる！ しずむよ。ちょっと まとう' : 'まだ ちょっと とおいよ。ちかづいたら タップ！');
-    }
+    return;
   } else if (phase === 'ropes') {
     if (hang < 0) {
       // 台からロープへ
@@ -299,7 +319,7 @@ function onSwipe(dir) {
 }
 
 function landIsland(j) {
-  cur = j; sfx.land(); P.pose = 'stand';
+  cur = j; sfx.land(); P.pose = 'stand'; if (!flight) { /* offは呼び出し側で設定 */ }
   burst(P.pos.clone().add(V(0, 0.1, 0)), 'dust', 4, 2, 0.12, { up: 0.3 });
   if (ISL[j].safe) { lastSafe = j; setCheckpoint(islandTop(j, clock)); }
   if (j === ISL.length - 1) {
@@ -310,18 +330,17 @@ function landIsland(j) {
   }
 }
 function enterSlope() {
-  phase = 'slope'; slope.s = 0; slope.v = 0; slope.lane = 1; slope.x = 0; slope.spawnT = 2.5;
+  phase = 'slope'; setPhaseMode(); slope.cp = 0; slope.s = 0; slope.v = 0; slope.lane = 1; slope.x = 0; slope.spawnT = 2.5;
   setCheckpoint(slopePos(0, 0));
   showMsg('エリア2 すべる さか！', 1.8);
   showHint('うえに スワイプ！ れんだで のぼれ ／ たるは よこに スワイプで よけろ');
 }
 function grabGood(i) {
   const hp = handlePos(ropes[i], clock).add(V(0, -2.25, 0));
-  return hp.distanceTo(P.pos) < 1.9 && ropeAng(ropes[i], clock) < -0.4;
+  return hp.distanceTo(P.pos) < 3.6;
 }
 function releaseGood(r, t) {
-  const a = ropeAng(r, t), v = ropeVel(r, t);
-  return (a > 0.2 && v > 0) || a > 0.55;
+  return ropeAng(r, t) > 0.05;
 }
 function grab(i) {
   hang = i; P.pose = 'hang'; P.poseT = 0; sfx.grabRope();
@@ -343,15 +362,15 @@ function pressBuzzer() {
 
 // 落ちたあとに もどる場所
 function onRespawn() {
-  flight = null; hang = -1;
+  flight = null; hang = -1; setPhaseMode();
   if (phase === 'islands') {
     // しずむ島にいたら、ひとつ前の安全な島へ
-    cur = lastSafe;
+    cur = lastSafe; off.x = off.z = 0; setPhaseMode();
     P.pos.copy(islandTop(cur, clock)); P.pose = 'stand';
   } else if (phase === 'slope') {
     for (const b of barrels) scene.remove(b.g); barrels.length = 0;
-    slope.s = 0; slope.v = 0; slope.lane = 1; slope.x = 0; slope.spawnT = 2.0;
-    P.pos.copy(slopePos(0, 0)); P.pose = 'stand';
+    slope.s = slope.cp; slope.v = 0; slope.lane = 1; slope.x = 0; slope.spawnT = 2.0;
+    P.pos.copy(slopePos(slope.cp, 0)); P.pose = 'stand';
   } else if (phase === 'ropes') {
     P.pos.set(0, TOP_Y, TOP_Z - 1.6); P.pose = 'stand';
     showHint('ロープが ちかくに きたら タップで つかまる！');
@@ -373,15 +392,6 @@ function update(dt, t, playing) {
     r.pivot.rotation.x = -ropeAng(r, t);
     const isNext = phase === 'ropes' && ((hang < 0 && r === ropes[0]) || (hang >= 0 && ropes.indexOf(r) === hang + 1));
     r.mark.visible = isNext && !flight;
-    if (isNext) r.mark.material.color.setHex(hang < 0 ? (grabGood(0) ? 0x3fe060 : 0xff4a3a) : (releaseGood(ropes[hang], t) ? 0x3fe060 : 0xff4a3a));
-  }
-  // 目印
-  const showRing = phase === 'islands' && !flight && cur + 1 < ISL.length && P.state === 'script';
-  ring.visible = arrow.visible = showRing;
-  if (showRing) {
-    const j = cur + 1, p = islandTop(j, t), good = islandGood(j, t);
-    ring.position.set(p.x, p.y + 0.12, p.z); arrow.position.set(p.x, p.y + 2.6 + Math.sin(t * 6) * 0.2, p.z);
-    const c = good ? 0x3fe060 : 0xff4a3a; ring.material.color.setHex(c); arrow.material.color.setHex(c);
   }
   // 樽のランプ
   for (let i = 0; i < 3; i++) lampMeshes[i].material.color.setHex(slope.warnT > 0 && slope.warnLane === i && Math.floor(t * 10) % 2 === 0 ? 0xff3a2a : 0x333333);
@@ -395,7 +405,14 @@ function update(dt, t, playing) {
   if (flight) { updateFlight(dt); return; }
 
   if (phase === 'islands') {
-    P.pos.copy(islandTop(cur, t));
+    const mv = moveVector();
+    off.x += mv.x * 3.4 * dt; off.z += mv.z * 3.4 * dt;
+    const R = islandR(cur) * 0.82, ol = Math.hypot(off.x, off.z);
+    if (ol > R) { off.x *= R / ol; off.z *= R / ol; }
+    P.pos.copy(islandTop(cur, t)); P.pos.x += off.x; P.pos.z += off.z;
+    if (mv.m > 0.2) { let dy = Math.atan2(-mv.x, -mv.z) - P.facing; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); P.facing += dy * Math.min(1, dt * 14); P.pose = 'run'; } else P.pose = 'stand';
+    if (input.jump && !prevJump) doJump();
+    prevJump = !!input.jump;
     if (P.pos.y < -0.7) fall(10);
   } else if (phase === 'slope') {
     slope.v -= 4.6 * dt;
@@ -403,13 +420,14 @@ function update(dt, t, playing) {
     if (slope.s <= 0) { slope.s = 0; slope.v = Math.max(0, slope.v); }
     if (slope.v < -0.3) P.pose = 'slide'; else if (slope.v < 0.3 && P.pose !== 'climb') P.pose = 'stand';
     if (slope.v <= 0 && slope.s > 0.3 && Math.random() < dt * 3) sfx.slide();
+    if (slope.s > slope.cp + 11) { slope.cp = Math.floor(slope.s / 11) * 11; setCheckpoint(slopePos(slope.cp, 0)); sfx.land(); showMsg('チェックポイント！', 1); }
     slope.x = lerp(slope.x, laneX[slope.lane], Math.min(1, dt * 12));
     P.pos.copy(slopePos(slope.s, slope.x));
     // 樽
     if (slope.s > 2) {
       slope.spawnT -= dt;
-      if (slope.spawnT < 0.7 && slope.warnLane < 0) { slope.warnLane = Math.random() < 0.6 ? slope.lane : Math.floor(rand(0, 3)); slope.warnT = 0.7; }
-      if (slope.spawnT <= 0) { spawnBarrel(slope.warnLane); slope.warnLane = -1; slope.spawnT = rand(1.8, 2.6); }
+      if (slope.spawnT < 0.8 && slope.warnLane < 0) { slope.warnLane = Math.random() < 0.8 ? slope.lane : Math.floor(rand(0, 3)); slope.warnT = 0.8; }
+      if (slope.spawnT <= 0) { spawnBarrel(slope.warnLane); slope.warnLane = -1; slope.spawnT = rand(0.9, 1.5); }
     }
     slope.warnT -= dt;
     for (let i = barrels.length - 1; i >= 0; i--) {
@@ -420,7 +438,7 @@ function update(dt, t, playing) {
       b.g.position.set(p.x, p.y + 0.62, p.z);
       b.inner.rotation.x -= b.v * dt / 0.62;
       b.g.rotation.x = SL.ang;
-      if (Math.abs(laneX[b.lane] - slope.x) < 1.2 && Math.abs(b.s - slope.s) < 0.9 && b.s > 0) { flatten('ペッチャンコ！', 15); }
+      if (Math.abs(laneX[b.lane] - slope.x) < 1.2 && Math.abs(b.s - slope.s) < 0.9 && b.s > 0) { flatten('ペッチャンコ！', 10); }
       if (p.y < WATER_Y) { burst(V(p.x, WATER_Y, p.z), 'splash', 10, 5, 0.2); scene.remove(b.g); barrels.splice(i, 1); }
     }
     if (slope.s >= SL.len) {
@@ -433,7 +451,7 @@ function update(dt, t, playing) {
   }
 }
 function enterRopes() {
-  phase = 'ropes'; P.pose = 'stand';
+  phase = 'ropes'; setPhaseMode(); P.pose = 'stand';
   setCheckpoint(V(0, TOP_Y, TOP_Z - 1.6));
   showMsg('エリア3 ターザンロープ！', 1.8);
   showHint('ロープが ちかくに きたら タップで つかまる！');
@@ -441,28 +459,29 @@ function enterRopes() {
 
 // ============ はじまり ============
 start({
-  id: 'challenge', name: 'チャレンジ', controls: 'tap', noWeapon: true, next: 'tanken.html',
-  how: 'タップ（または スペース）で ジャンプ！<br>めじるしが <span style="color:#5ef07a">みどり</span>の ときが チャンス。<br>さかは うえに スワイプ（やじるし）を れんだ！',
+  id: 'challenge', name: 'チャレンジ', controls: 'action', noWeapon: true, next: 'tanken.html',
+  how: 'スティックで しまの はしまで いって ジャンプ！<br>ゆれる しまは すぐ にげて。<br>さかは うえに スワイプを れんだ！ ロープは タップ！',
   build() {
     buildWorld(); buildCrowd(); buildIslands(); buildSlope(); buildRopes();
     // スタートの台
     const s = pad(4, 4); s.position.set(0, 0, -1.5);
     banner('冒険野郎チャレンジ', 12.5, 7.5, -22, 16, 3.4, -Math.PI / 2);
     P.pos.copy(islandTop(0, 0)); setCheckpoint(P.pos); P.facing = 0; P.pose = 'stand';
+    P.baseState = 'script'; P.state = 'script';
     input.onTap = onTap; input.onSwipe = onSwipe;
     setOnRespawn(onRespawn);
   },
-  onStart() { showMsg('エリア1 うきしま！', 1.8); showHint('みどりの わっかが でたら タップで のりうつる！ ゆれる島は すぐ にげて'); },
+  onStart() { showMsg('エリア1 うきしま！', 1.8); setPhaseMode(); showHint('スティックで うごいて、はしっこから ジャンプ！ ゆれる島は すぐ にげて'); },
   update,
 });
 
 // テスト用
 window.__ch = {
-  get phase() { return phase; }, get cur() { return cur; }, get hang() { return hang; }, get flight() { return !!flight; }, get slope() { return slope; },
+  get phase() { return phase; }, get cur() { return cur; }, get hang() { return hang; }, get flight() { return !!flight; }, get slope() { return slope; }, get barrels() { return barrels; },
   good() {
-    if (phase === 'islands') return cur + 1 < ISL.length && islandGood(cur + 1, clock);
+    if (phase === 'islands') return pickTarget(-Math.sin(P.facing), -Math.cos(P.facing)) >= 0;
     if (phase === 'ropes') return hang < 0 ? grabGood(0) : releaseGood(ropes[hang], clock);
     return false;
   },
-  tap: onTap, swipe: onSwipe,
+  tap: onTap, swipe: onSwipe, isl: j => islandTop(j, clock), get off() { return off; }, pick: pickTarget,
 };

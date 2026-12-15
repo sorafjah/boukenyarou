@@ -1,7 +1,7 @@
 // ステージ2 たんけん：くらい どうくつで おたからを さがせ
 import {
-  THREE, sfx, V, rand, clamp, lerp, scene, hemi, sun, sunOffset, P, cam, MAT, TEX, fitMat,
-  platform, wall, addSolid, removeSolid, refreshSolid, solids, burst, showMsg, showHint, addShake, hurt, flatten,
+  THREE, camera, sfx, V, rand, clamp, lerp, scene, hemi, sun, sunOffset, P, cam, MAT, TEX, fitMat,
+  addPickup, platform, wall, addSolid, removeSolid, refreshSolid, solids, burst, showMsg, showHint, addShake, hurt, flatten,
   addCrate, addCarry, resetCarry, placeCarry, carries, addCheckpoint, setCheckpoint, setOnRespawn, setLantern,
   addTarget, stageClear, start, state,
 } from './engine.js';
@@ -94,6 +94,7 @@ function updateGate(dt) {
   const was = gateOpen;
   gateOpen = clamp(gateOpen + (pressed ? dt * 0.9 : -dt * 0.35), 0, 1);
   if ((was === 0 && gateOpen > 0) || (was === 1 && gateOpen < 1)) sfx.gate();
+  gate.visible = !(P.pos.z < -46.6 && camera.position.z > -46.6);
   gate.position.y = 2.1 - gateOpen * 4.4;
   gateSolid.disabled = gateOpen > 0.6;
   refreshSolid(gateSolid);
@@ -192,7 +193,7 @@ function updateBats(dt, t) {
 }
 
 // ============ 階段と 転がる大玉 ============
-const STEP_START = -73, STEP_H = 0.3, STEPS = 20;
+const STEP_START = -73, STEP_H = 0.3, STEPS = 38;
 const stairY = z => clamp((STEP_START - z) * STEP_H, 0, STEPS * STEP_H);
 const BALL_R = 2.85;
 const stoneTex = TEX.stone('#8d8378', '#5e564d'); stoneTex.repeat.set(3, 2);
@@ -200,7 +201,7 @@ const ballMat = new THREE.MeshStandardMaterial({ map: stoneTex, roughness: 0.9 }
 function makeBall(r) { const m = new THREE.Mesh(new THREE.SphereGeometry(r, 24, 18), ballMat); m.castShadow = true; m.visible = false; scene.add(m); return m; }
 const ball = { m: null, active: false, z: 0, v: 0, timer: 2.5, warned: false };
 function buildStairs() {
-  const alcoves = [{ i: 4, side: 1 }, { i: 10, side: -1 }, { i: 16, side: 1 }];
+  const alcoves = [{ i: 4, side: 1 }, { i: 10, side: -1 }, { i: 16, side: 1 }, { i: 22, side: -1 }, { i: 28, side: 1 }, { i: 34, side: -1 }];
   for (let i = 0; i < STEPS; i++) {
     const top = (i + 1) * STEP_H, z = STEP_START - i - 0.5;
     const al = alcoves.find(a => i === a.i || i === a.i + 1);
@@ -230,7 +231,7 @@ function updateBall(dt) {
   if (!ball.active) {
     if (!inStairs) { ball.timer = Math.max(ball.timer, 1.8); ball.warned = false; return; }
     ball.timer -= dt;
-    if (ball.timer < 1.3 && !ball.warned) { ball.warned = true; sfx.rumble(); showMsg('ゴロゴロ…！ くぼみに かくれろ！', 2); addShake(0.25); }
+    if (ball.timer < 2.4 && !ball.warned) { ball.warned = true; sfx.rumble(); showMsg('ゴロゴロ…！ くぼみに かくれろ！', 2); addShake(0.25); }
     if (ball.timer <= 0) { ball.active = true; ball.z = STEP_START - STEPS + 1; ball.v = 2; ball.m.visible = true; ball.warned = false; }
     return;
   }
@@ -250,20 +251,20 @@ function updateBall(dt) {
 
 // ============ おたからの部屋と おいかけっこ ============
 const ROOM_Y = STEPS * STEP_H;   // 6
-let idol, door, doorSolid, chase = { on: false, done: false, z: 0, v: 0, y: 0, drop: 0 }, bigBall;
-const GAP = [-125, -127];
-const EXIT_Z = -150;
+let gapSlab, idol, door, doorSolid, chase = { on: false, done: false, z: 0, v: 0, y: 0, drop: 0 }, bigBall;
+const GAP = [-143, -145];
+const EXIT_Z = -168;
 function buildTreasure() {
   // 部屋
-  platform(0, ROOM_Y, -100, 12, 14, ROOM_Y + 12, floorMat);
-  wallR(-6.6, -6, -93, -107, 16); wallR(6, 6.6, -93, -107, 16);
-  wallR(-6, -3, -93, -93.6, 16); wallR(3, 6, -93, -93.6, 16);
+  platform(0, ROOM_Y, -118, 12, 14, ROOM_Y + 12, floorMat);
+  wallR(-6.6, -6, -111, -125, 16); wallR(6, 6.6, -111, -125, 16);
+  wallR(-6, -3, -111, -111.6, 16); wallR(3, 6, -111, -111.6, 16);
   // 天井の光
   const shaft = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 2.2, 10, 16, 1, true), new THREE.MeshBasicMaterial({ color: 0xfff2b0, transparent: true, opacity: 0.12, side: THREE.DoubleSide, depthWrite: false }));
-  shaft.position.set(0, ROOM_Y + 5, -101); scene.add(shaft);
-  const spot = new THREE.PointLight(0xfff0c0, 22, 10, 1.4); spot.position.set(0, ROOM_Y + 4, -101); scene.add(spot);
+  shaft.position.set(0, ROOM_Y + 5, -119); scene.add(shaft);
+  const spot = new THREE.PointLight(0xfff0c0, 22, 10, 1.4); spot.position.set(0, ROOM_Y + 4, -119); scene.add(spot);
   // 台
-  const ped = platform(0, ROOM_Y + 1.0, -101, 1.3, 1.3, 1.0, MAT.stone, { cast: true });
+  const ped = platform(0, ROOM_Y + 1.0, -119, 1.3, 1.3, 1.0, MAT.stone, { cast: true });
   // おたから（金の像）
   const g = new THREE.Group();
   const gold = MAT.gold;
@@ -271,26 +272,28 @@ function buildTreasure() {
   const head = new THREE.Mesh(new THREE.SphereGeometry(0.2, 12, 10), gold); head.position.y = 0.66; g.add(head);
   for (const s of [-1, 1]) { const e = new THREE.Mesh(new THREE.SphereGeometry(0.04, 6, 6), new THREE.MeshBasicMaterial({ color: 0xff3a2a })); e.position.set(s * 0.07, 0.7, -0.17); g.add(e); }
   const crown = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.22, 6), gold); crown.position.y = 0.9; g.add(crown);
-  g.position.set(0, ROOM_Y + 1.0 + 0.05, -101); g.traverse(o => { o.castShadow = true; });
+  g.position.set(0, ROOM_Y + 1.0 + 0.05, -119); g.traverse(o => { o.castShadow = true; });
   idol = addCarry(g, { kind: 'idol', size: 0.9, onPick: startChase });
   idol.onDrop = () => true;   // おたからは はなさない
   // 奥のとびら
   door = new THREE.Mesh(new THREE.BoxGeometry(4.2, 5, 0.6), fitMat(MAT.stone, 4.2, 5));
-  door.position.set(0, ROOM_Y + 2.5, -107.2); door.castShadow = true; scene.add(door);
+  door.position.set(0, ROOM_Y + 2.5, -125.2); door.castShadow = true; scene.add(door);
   doorSolid = addSolid(door, 4.2, 5, 0.6, { kind: 'wall' });
-  wallR(-6, -2.1, -107, -107.6, 16); wallR(2.1, 6, -107, -107.6, 16);
-  wall(-2.1, 2.1, -107, -107.6, 16, ROOM_Y + 5, rockMat);
+  wallR(-6, -2.1, -125, -125.6, 16); wallR(2.1, 6, -125, -125.6, 16);
+  wall(-2.1, 2.1, -125, -125.6, 16, ROOM_Y + 5, rockMat);
   // にげ道（右がわは がけ。カメラは横から）
-  platform(0, ROOM_Y, (-107 + GAP[0]) / 2, 4, Math.abs(GAP[0] + 107), 3, floorMat);
+  platform(0, ROOM_Y, (-125 + GAP[0]) / 2, 4, Math.abs(GAP[0] + 125), 3, floorMat);
   platform(0, ROOM_Y, (GAP[1] + EXIT_Z - 4) / 2, 4, Math.abs(GAP[1] - EXIT_Z + 4), 3, floorMat);
-  wallR(-2.6, -2, -107, EXIT_Z - 4, 18, -12);
+  // あなの上の はし：大玉が とおると くずれて、大玉だけが おちる
+  gapSlab = platform(0, ROOM_Y, (GAP[0] + GAP[1]) / 2, 4, Math.abs(GAP[0] - GAP[1]), 3, floorMat);
+  wallR(-2.6, -2, -125, EXIT_Z - 4, 18, -12);
   // ころがった岩（とびこえる）
-  for (const z of [-115.5, -136]) { const r = platform(0, ROOM_Y + 0.75, z, 4, 0.9, 0.75, rockMat, { cast: true }); }
+  for (const z of [-133.5, -154]) { const r = platform(0, ROOM_Y + 0.75, z, 4, 0.9, 0.75, rockMat, { cast: true }); }
   // 出口の光
   const exitLight = new THREE.Mesh(new THREE.PlaneGeometry(4, 6), new THREE.MeshBasicMaterial({ color: 0xfff6d0 }));
   exitLight.position.set(0, ROOM_Y + 3, EXIT_Z - 3.9); scene.add(exitLight);
   const ex = new THREE.PointLight(0xfff0c0, 25, 16, 1.2); ex.position.set(1, ROOM_Y + 3, EXIT_Z - 2); scene.add(ex);
-  for (let z = -110; z > EXIT_Z; z -= 9) torch(-1.95, ROOM_Y + 2.3, z, -1);
+  for (let z = -128; z > EXIT_Z; z -= 9) torch(-1.95, ROOM_Y + 2.3, z, -1);
   bigBall = makeBall(1.9);
 }
 function startChase() {
@@ -298,7 +301,8 @@ function startChase() {
   sfx.idol(); showMsg('おたから ゲット！', 1.2);
   setTimeout(() => {
     if (!P.held) return;
-    chase.on = true; chase.z = -94.5; chase.v = 0; chase.y = ROOM_Y + 12; chase.drop = 0;
+    if (gapSlab) { gapSlab.disabled = false; refreshSolid(gapSlab); gapSlab.mesh.visible = true; }
+    chase.on = true; chase.z = -112.5; chase.v = 0; chase.y = ROOM_Y + 12; chase.drop = 0;
     bigBall.visible = true; bigBall.position.set(0, chase.y, chase.z);
     sfx.rumble(); sfx.gate(); addShake(0.5); showMsg('ゴゴゴ…！ にげろ！', 2);
   }, 900);
@@ -313,6 +317,7 @@ function updateChase(dt) {
   else {
     chase.v = Math.min(5.9, chase.v + 3.5 * dt);
     chase.z -= chase.v * dt;
+    if (chase.z < GAP[0] + 0.4 && gapSlab && !gapSlab.disabled) { gapSlab.disabled = true; refreshSolid(gapSlab); gapSlab.mesh && (gapSlab.mesh.visible = false); burst(V(0, ROOM_Y, (GAP[0] + GAP[1]) / 2), 'stone', 16, 6, 0.4); sfx.crumble && sfx.crumble(); }
     if (chase.drop > 0 || (chase.z < GAP[0] + 1 && chase.z > GAP[1] - 1)) { chase.drop += dt; }
   }
   const y = chase.y - chase.drop * chase.drop * 20;
@@ -345,10 +350,6 @@ function buildCave() {
   platform(0, 0, -20.5, 4.6, 21, 1.0, floorMat);
   const plankM = new THREE.MeshStandardMaterial({ map: TEX.wood(), color: 0xb98a55, roughness: 0.9 });
   for (let z = -10.5; z > -31; z -= 1.2) { const pl = new THREE.Mesh(new THREE.BoxGeometry(4.5, 0.08, 1.0), plankM); pl.position.set(0, 0.04, z); pl.receiveShadow = true; scene.add(pl); }
-  for (const s of [-1, 1]) {
-    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 21), plankM); rail.position.set(s * 2.3, 1.05, -20.5); scene.add(rail);
-    for (let z = -11; z > -31; z -= 4) { const post = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.1, 0.14), plankM); post.position.set(s * 2.3, 0.55, z); scene.add(post); }
-  }
   torch(-4.9, 3, -14, -1); torch(4.9, 3, -22, 1); torch(-4.9, 3, -28, -1);
   // C：スイッチの部屋
   platform(0, 0, -38.5, 10, 15, 12, floorMat);
@@ -368,15 +369,16 @@ function buildCave() {
   wallR(-5.6, -5, -65, -73); wallR(5, 5.6, -65, -73);
   wallR(-5, -2.2, -65, -65.6); wallR(2.2, 5, -65, -65.6);
   wallR(-5, -3, -73, -73.6); wallR(3, 5, -73, -73.6);
-  addCheckpoint(0, 0, -66.4, { sideX: 3.2, onHit: () => showMsg('コウモリだ！ こうげきで たおせ', 1.8) });
+  addCheckpoint(0, 0, -66.4, { sideX: 3.2, onHit: () => showMsg('コウモリだ！ けんを ひろって たおせ', 2) });
+  addPickup('sword', -2.6, 0, -67.2);
   addBat(-2.5, 4.5, -69); addBat(2.5, 4.8, -70.5);
   torch(-4.9, 2.6, -69, -1); torch(4.9, 2.6, -71, 1);
   buildStairs();
   // F：おたからの部屋
-  addCheckpoint(0, ROOM_Y, -94.6, { sideX: 3.5, onHit: () => showMsg('おたからだ！ つかんで もちかえれ', 2) });
-  torch(-5.9, ROOM_Y + 2.5, -97, -1); torch(5.9, ROOM_Y + 2.5, -97, 1); torch(-5.9, ROOM_Y + 2.5, -104, -1); torch(5.9, ROOM_Y + 2.5, -104, 1);
+  addCheckpoint(0, ROOM_Y, -112.6, { sideX: 3.5, onHit: () => showMsg('おたからだ！ つかんで もちかえれ', 2) });
+  torch(-5.9, ROOM_Y + 2.5, -115, -1); torch(5.9, ROOM_Y + 2.5, -115, 1); torch(-5.9, ROOM_Y + 2.5, -122, -1); torch(5.9, ROOM_Y + 2.5, -122, 1);
   buildTreasure();
-  addCheckpoint(0, ROOM_Y, -131, { flag: false, heal: 15, radius: 2, facing: 0 });
+  addCheckpoint(0, ROOM_Y, -149, { flag: false, heal: 15, radius: 2, facing: 0 });
 }
 
 // ============ まいフレーム ============
@@ -393,7 +395,7 @@ function update(dt, t, playing) {
   // おたからは 光る
   if (idol.state === 'idle') idol.m.rotation.y = t * 1.2;
   // にげ道では 横からのカメラ（右へ走る）
-  const side = P.pos.z < -107.3 && P.pos.y > ROOM_Y - 3;
+  const side = P.pos.z < -125.3 && P.pos.y > ROOM_Y - 3;
   if (side) {
     cam.targetYaw = Math.PI / 2; cam.dist = 9.5; cam.height = 3.0; cam.look = 0; cam.lookUp = 1.4; cam.center = null;
     cam.moveFn = mv => ({ x: 0, z: -clamp(mv.x - mv.y, -1, 1) });
@@ -410,6 +412,7 @@ function onRespawn() {
   // おいかけっこの とちゅうなら やりなおし
   if (chase.on) {
     chase.on = false; bigBall.visible = false;
+    if (gapSlab) { gapSlab.disabled = false; refreshSolid(gapSlab); gapSlab.mesh.visible = true; }
     resetCarry(idol); idol.m.position.copy(idol.home);
   }
   if (chase.done) {

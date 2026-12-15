@@ -44,7 +44,7 @@ button.big:active, button.mid:active { transform: translateY(4px); box-shadow: 0
 #clearTime { font-size: 24px; margin-bottom: 10px; }
 
 #rotate { display: none; position: fixed; inset: 0; background: #2b1d12; z-index: 99; align-items: center; justify-content: center; text-align: center; font-size: 30px; line-height: 1.8; }
-@media (orientation: portrait) and (max-width: 900px) { #rotate { display: flex; } }
+
 
 /* PCではタッチボタンを小さめに表示（マウスでも押せる） */
 @media (hover: hover) and (pointer: fine) { #touch { opacity: .6; } }
@@ -64,10 +64,28 @@ button.big:active, button.mid:active { transform: translateY(4px); box-shadow: 0
 .btnRow button { margin: 6px; }
 .stageTag { font-size: 18px; color: #fff; opacity: .9; }
 
-body.actionMode #hint { top: max(52px, calc(env(safe-area-inset-top) + 44px)); bottom: auto; font-size: clamp(14px, 2.6vw, 19px); max-width: 60vw; white-space: normal; text-align: center; }
-body.actionMode #msg { top: 30%; }
+
 
 #msg { white-space: normal; max-width: 92vw; text-align: center; line-height: 1.25; }
 
 #boss { top: auto; bottom: max(14px, env(safe-area-inset-bottom)); }
 #bossBar { width: min(36vw, 320px); }
+
+/* 指示・メッセージは がめんの うえの すみに ちいさく（まんなかを かくさない） */
+#hint { top: max(52px, calc(env(safe-area-inset-top) + 46px)); bottom: auto; font-size: clamp(13px, 2.4vw, 18px); max-width: min(62vw, 560px); white-space: normal; text-align: center; background: rgba(0,0,0,.4); border-width: 2px; padding: 4px 12px; pointer-events: none; }
+#msg { top: max(10px, env(safe-area-inset-top)); font-size: clamp(16px, 3vw, 26px); max-width: 44vw; }
+body.actionMode #msg { top: max(10px, env(safe-area-inset-top)); }
+@media (orientation: portrait) {
+  #hint { top: max(64px, calc(env(safe-area-inset-top) + 58px)); max-width: 88vw; }
+  #msg { top: max(104px, calc(env(safe-area-inset-top) + 100px)); max-width: 90vw; font-size: clamp(18px, 6vw, 30px); }
+  #hp { top: max(10px, env(safe-area-inset-top)); }
+  #stickBase { left: 22vw; top: calc(100% - 22vw - 30px); }
+  #stickZone { width: 55%; height: 60%; }
+  #btnJump { bottom: 40px; }
+  #btnAtk { bottom: 34px; }
+  #btnGrab { bottom: 150px; }
+  #boss { bottom: 170px; }
+  #bossBar { width: min(70vw, 320px); }
+}
+
+body.jumpOnly #btnAtk, body.jumpOnly #btnGrab { display: none; }

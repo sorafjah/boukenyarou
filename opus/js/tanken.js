@@ -135,57 +135,106 @@ function updateSpikes(dt, t) {
 }
 
 // ============ コウモリ ============
-// ============ ゆか全面が ブロックの かくし格子（入口の すぐあと） ============
-// ゆか全体が 2.8×2.8 の マス目。ときどき 数マスだけ 急に 柱が とびだす。
-const blocks = [];
-const GC = 2.8, GCOLS = 4, GROWS = 6, GZ0 = 19.6;
+// ============ ブロックの 大広間（ゆか全面が マス目。下・よこ・上から ブロックが とびだす） ============
+const GC = 3, GCOLS = 4, GROWS = 11, GX0 = -4.5, GZ0 = 2.5, GH = 3;     // へやの はば12 ＝ 3×4マス
+const rowZ = j => GZ0 + j * GC;
+const colX = i => GX0 + i * GC;
+const WARN = 1.0, STRIKE = 0.12, HOLD = 1.3, BACK = 0.5;
+const pool = [];
+const events = [];
+let spawnT = 2;
 function buildBlockRoom() {
-  const blockMat = new THREE.MeshStandardMaterial({ map: TEX.rock('#7a6a58', ['#6a5a4a', '#8a7a66', '#5e5042']), roughness: 0.9, flatShading: true });
-  // ゆか全面の マス目（1まいの 絵で かるく）
-  const cv = document.createElement('canvas'); cv.width = cv.height = 128;
-  const c = cv.getContext('2d'); c.fillStyle = '#4e443a'; c.fillRect(0, 0, 128, 128);
-  c.strokeStyle = '#1a1410'; c.lineWidth = 8; c.strokeRect(0, 0, 128, 128);
-  c.strokeStyle = 'rgba(255,255,255,0.06)'; c.lineWidth = 2; c.strokeRect(8, 8, 112, 112);
-  const tex = new THREE.CanvasTexture(cv); tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.repeat.set(GCOLS, GROWS); tex.colorSpace = THREE.SRGBColorSpace;
-  const gridMat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.9 });
-  const fw = GC * GCOLS, fd = GC * GROWS;
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(fw, fd), gridMat);
-  floor.rotation.x = -Math.PI / 2; floor.position.set(0, 0.03, GZ0 - (GROWS - 1) * GC / 2); floor.receiveShadow = true; scene.add(floor);
-  for (let k = 0; k < GROWS; k++) for (let i = 0; i < GCOLS; i++) {
-    const x = (i - (GCOLS - 1) / 2) * GC, z = GZ0 - k * GC;
-    const m = new THREE.Mesh(new THREE.BoxGeometry(GC - 0.1, 2.6, GC - 0.1), blockMat); m.position.set(x, -1.4, z); scene.add(m);
-    const sol = addSolid(m, GC - 0.1, 2.6, GC - 0.1, { kind: 'wall' }); sol.disabled = true; occluders.push(m);
-    blocks.push({ m, sol, x, z, k, i, on: false, warned: false, cyc: -1, act: false });
+  const unitMat = fitMat(rockMat, GC, GC), longMat = fitMat(rockMat, GC * 2, GC);
+  const shMat = () => new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0, depthWrite: false });
+  const mk = long => {
+    const w = long ? GC * 2 : GC;
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, GH, GC), long ? longMat : unitMat); m.visible = false; m.position.set(0, -100, 0); scene.add(m);
+    const sol = addSolid(m, w, GH, GC, { kind: 'wall' }); sol.disabled = true; occluders.push(m);
+    const sh = new THREE.Mesh(new THREE.PlaneGeometry(GC - 0.2, GC - 0.2), shMat()); sh.rotation.x = -Math.PI / 2; sh.position.y = 0.05; sh.visible = false; scene.add(sh);
+    pool.push({ m, sol, sh, long, used: false });
+  };
+  for (let i = 0; i < 8; i++) mk(false);
+  for (let i = 0; i < 4; i++) mk(true);
+}
+const ease = k => k <= 0 ? 0 : k >= 1 ? 1 : k * k * (3 - 2 * k);
+const evCells = e => e.cells;
+function rowLoad(row) { let n = 0; for (const e of events) for (const c of e.cells) if (c[1] === row) n++; return n; }
+function cellBusy(c, r) { return events.some(e => e.cells.some(q => q[0] === c && q[1] === r)); }
+function spawnEvent() {
+  const pj = Math.round((P.pos.z - GZ0) / GC);
+  for (let tries = 0; tries < 14; tries++) {
+    const row = clamp(pj + Math.floor(rand(-3, 2)), 0, GROWS - 1);
+    const roll = Math.random(); const type = roll < 0.38 ? 'up' : roll < 0.7 ? 'drop' : 'side';
+    let cells, side = 0, n = 1;
+    if (type === 'side') {
+      side = Math.random() < 0.5 ? -1 : 1; n = Math.random() < 0.5 ? 1 : 2; cells = [];
+      for (let k = 0; k < n; k++) cells.push([side < 0 ? k : GCOLS - 1 - k, row]);
+    } else {
+      let col = Math.floor(Math.random() * GCOLS);
+      if (Math.abs(row - pj) <= 1 && Math.random() < 0.4) col = clamp(Math.floor((P.pos.x - (GX0 - GC / 2)) / GC), 0, GCOLS - 1);
+      cells = [[col, row]];
+    }
+    if (cells.some(c => cellBusy(c[0], c[1]))) continue;
+    if (rowLoad(row) + cells.length > 2) continue;
+    const blk = pool.find(p => !p.used && p.long === (n === 2)); if (!blk) continue;
+    blk.used = true; blk.m.visible = true;
+    events.push({ type, cells, side, n, row, blk, t: 0, creaked: false, struck: false });
+    return;
   }
 }
-const BP = 6.5;      // 1しゅう
-// くりかえしごとに、各列で 2マスだけ えらぶ（のこり2マスは あんぜん）
-const pickCells = (k, n) => { const a = Math.floor(((Math.sin(k * 12.9898 + n * 78.233) * 43758.5453) % 1 + 1) % 1 * 6); const pairs = [[0, 1], [0, 2], [0, 3], [1, 2], [1, 3], [2, 3]]; return pairs[a % 6]; };
+function releaseEvent(e) { e.blk.used = false; e.blk.m.visible = false; e.blk.m.position.set(0, -100, 0); e.blk.sol.disabled = true; refreshSolid(e.blk.sol); e.blk.sh.visible = false; events.splice(events.indexOf(e), 1); }
 function updateBlocks(dt, t) {
-  const near = P.pos.z > -2 && P.pos.z < 24;
-  const rowDone = {};
-  for (const b of blocks) {
-    const tt = t + b.k * 1.3;
-    const n = Math.floor(tt / BP), u = tt - n * BP;
-    const mine = pickCells(b.k, n).includes(b.i);
-    // 0〜3.6 しずか、3.6〜4.5 よこく、4.5 急に とびだす、〜6.0 たつ、〜6.5 すっと さがる
-    let h = 0, warn = false, rising = false;
-    if (mine) {
-      if (u >= 3.6 && u < 4.5) { warn = true; h = 0.05 * ((u - 3.6) / 0.9); }
-      else if (u >= 4.5 && u < 6.0) { h = Math.min(1, (u - 4.5) / 0.1); rising = u < 4.62; }
-      else if (u >= 6.0) h = Math.max(0, 1 - (u - 6.0) / 0.5);
+  const inRoom = P.pos.z > -1 && P.pos.z < 36 && P.state === 'normal';
+  spawnT -= dt;
+  if (spawnT <= 0 && inRoom) { spawnEvent(); spawnT = rand(1.2, 1.7); }
+  for (const e of events.slice()) {
+    e.t += dt; const u = e.t, b = e.blk, m = b.m, z = rowZ(e.row);
+    const L = e.n * GC;
+    let s = 0, wp = 0;
+    if (u < WARN) wp = u / WARN;
+    else if (u < WARN + STRIKE) { s = ease((u - WARN) / STRIKE); wp = 1; }
+    else if (u < WARN + STRIKE + HOLD) { s = 1; }
+    else if (u < WARN + STRIKE + HOLD + BACK) { s = 1 - ease((u - WARN - STRIKE - HOLD) / BACK); }
+    else { releaseEvent(e); continue; }
+    const back = u >= WARN + STRIKE + HOLD;
+    const off = back ? 0 : wp * (1 - s);
+    const jit = u < WARN ? Math.sin(t * 45) * 0.05 * (0.3 + wp) : 0;
+    const cx = colX(e.cells[0][0]);
+    if (e.type === 'up') m.position.set(cx + jit, -GH / 2 + s * GH + off * 0.15, z);
+    else if (e.type === 'drop') m.position.set(cx + jit, 7.5 - s * 6 - off * 1.4, z);
+    else m.position.set(e.side * (6 + L / 2 - s * L - off * 0.3), GH / 2, z + jit);
+    // 音・ほこり
+    if (u < WARN && !e.creaked) { e.creaked = true; sfx.creak(); }
+    if (u < WARN && Math.random() < dt * 7) {
+      if (e.type === 'up') burst(V(cx + rand(-1.3, 1.3), 0.1, z + rand(-1.3, 1.3)), 'dust', 1, 1, 0.2, { up: 0.6, life: 0.6 });
+      else if (e.type === 'drop') burst(V(cx + rand(-1.3, 1.3), 4.3, z + rand(-1.3, 1.3)), 'dust', 1, 1, 0.2, { up: -0.5, life: 0.8 });
+      else burst(V(e.side * 5.8, rand(0.3, 2.6), z + rand(-1.3, 1.3)), 'dust', 1, 1, 0.2, { up: 0.3, life: 0.6 });
     }
-    if (warn && !b.warned && near) { b.warned = true; sfx.creak(); }
-    if (!warn) b.warned = false;
-    if (rising && !b.on && near) { sfx.boing(); addShake(0.08); }
-    b.on = u >= 4.5 && u < 6.0 && mine;
-    const jit = warn ? Math.sin(t * 45) * 0.05 * ((u - 3.6) / 0.9 + 0.3) : 0;
-    if (warn && near && Math.random() < dt * 5) burst(V(b.x + rand(-1.2, 1.2), 0.1, b.z + rand(-1.2, 1.2)), 'dust', 1, 1, 0.2, { up: 0.6, life: 0.6 });
-    b.m.position.set(b.x + jit, -1.4 + h * 2.6, b.z);
-    if (rising && P.state === 'normal' && Math.abs(P.pos.x - b.x) < GC / 2 + P.r * 0.4 && Math.abs(P.pos.z - b.z) < GC / 2 + P.r * 0.4 && P.pos.y < b.m.position.y + 1.5) {
-      if (hurt(18, V(b.x, 0, b.z + 2), 6)) { P.vel.y = 13; showMsg('ビョーン！', 0.9); }
+    if (u >= WARN && !e.struck) {
+      e.struck = true;
+      if (e.type === 'drop') { sfx.thud(); addShake(0.14); } else { sfx.boing(); addShake(0.08); }
+      burst(V(e.type === 'side' ? e.side * (6 - L) : cx, 0.15, z), 'dust', 8, 3, 0.25, { up: 0.5 });
     }
-    b.sol.disabled = h < 0.6; refreshSolid(b.sol);
+    // うえから くる ときは ゆかに うすい かげ
+    if (e.type === 'drop') { b.sh.visible = true; b.sh.position.set(cx, 0.05, z); b.sh.material.opacity = back ? 0.35 * s : u < WARN ? 0.12 + 0.25 * wp : 0.4; }
+    // 当たり
+    const striking = u >= WARN && u < WARN + STRIKE + 0.12;
+    if (striking && P.state === 'normal') {
+      const hx = L / 2 + P.r * 0.4, hz = GC / 2 + P.r * 0.4;
+      const bx = e.type === 'side' ? e.side * (6 - L / 2) : cx;
+      if (Math.abs(P.pos.x - bx) < hx && Math.abs(P.pos.z - z) < hz) {
+        const bottom = m.position.y - GH / 2;
+        if (e.type === 'drop') { if (P.inv <= 0 && P.pos.y < bottom + 2.0) flatten('ペッチャンコ！', 22); }
+        else if (P.pos.y < m.position.y + GH / 2 - 0.2) {
+          const from = e.type === 'side' ? V(e.side * 30, 0, P.pos.z) : V(cx + (Math.abs(P.pos.x - cx) < 0.4 ? 0 : -Math.sign(P.pos.x - cx) * 0.01), 0, z - 0.01);
+          if (e.type === 'up' && Math.abs(P.pos.x - cx) < 0.4) from.set(cx, 0, z - 2);
+          if (hurt(18, from, 17)) { P.vel.y = 12; showMsg(e.type === 'side' ? 'ドン！' : 'ビョーン！', 0.9); }
+        }
+      }
+    }
+    // かたさ（落ちて くる ブロックの 下に いる あいだは かたくしない）
+    const under = e.type === 'drop' && Math.abs(P.pos.x - cx) < GC / 2 + 0.3 && Math.abs(P.pos.z - z) < GC / 2 + 0.3 && P.state !== 'normal';
+    b.sol.disabled = s < 0.6 || under; refreshSolid(b.sol);
   }
 }
 
@@ -407,12 +456,12 @@ function buildCave() {
   abyss.rotation.x = -Math.PI / 2; abyss.position.y = -9; scene.add(abyss);
 
   // A：入口
-  platform(0, 0, 10, 12, 40, 12, floorMat);
-  wallR(-6.6, -6, 30, 1); wallR(6, 6.6, 30, 1);           // ひろい へや
+  platform(0, 0, 15, 12, 50, 12, rockMat);
+  wallR(-6.6, -6, 40, 1); wallR(6, 6.6, 40, 1);           // ひろい へや
   wallR(-6.6, -5, 1, 0.4); wallR(5, 6.6, 1, 0.4);           // へやの でぐち
   wallR(-5.6, -5, 1, -10); wallR(5, 5.6, 1, -10);
-  wallR(-6.6, 6.6, 30.6, 30);
-  torch(-5.9, 2.6, 22, -1); torch(5.9, 2.6, 17, 1); torch(-5.9, 2.6, 9.5, -1); torch(5.9, 2.6, 5.5, 1);
+  wallR(-6.6, 6.6, 40.6, 40);
+  torch(-5.9, 2.6, 34, -1); torch(5.9, 2.6, 28, 1); torch(-5.9, 2.6, 22, -1); torch(5.9, 2.6, 17, 1); torch(-5.9, 2.6, 9.5, -1); torch(5.9, 2.6, 5.5, 1);
   torch(-4.9, 2.3, -2, -1); torch(4.9, 2.3, -8, 1);
   buildBlockRoom();
   addCheckpoint(0, 0, -1.5, { sideX: 3.5, onHit: () => showMsg('ブロックの へやを ぬけた！', 1.4) });
@@ -522,7 +571,7 @@ start({
     for (const [x, z] of [[-3, -69], [3, -71]]) addCoin(x, 0, z);
     for (const a of [4, 10, 16, 22, 28, 34]) { const side = [4, 16, 28].includes(a) ? 1 : -1; addCoin(side * 4.2, (a + 1) * 0.3, STEP_START - a - 1); }
     for (const [x, z] of [[-3, -115], [3, -115]]) addCoin(x, ROOM_Y, z);
-    P.pos.set(0, 0, 26); setCheckpoint(P.pos, 0); P.facing = 0;
+    P.pos.set(0, 0, 38); setCheckpoint(P.pos, 0); P.facing = 0;
     cam.yaw = cam.targetYaw = 0; cam.center = CENTER; cam.follow = 0.55;
     setOnRespawn(onRespawn);
   },
@@ -530,4 +579,4 @@ start({
   update,
 });
 
-window.__tk = { chase, idol, get gateOpen() { return gateOpen; }, ball, bats };
+window.__tk = { events, pool, chase, idol, get gateOpen() { return gateOpen; }, ball, bats };

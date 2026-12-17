@@ -228,15 +228,16 @@ function updateBlocks(dt, t) {
       if (Math.abs(P.pos.x - bx) < hx && Math.abs(P.pos.z - z) < hz) {
         const bottom = m.position.y - GH / 2;
         if (e.type === 'drop') { if (P.inv <= 0 && P.pos.y < bottom + 2.0) flatten('ペッチャンコ！', 22); }
+        else if (e.type === 'side') { if (P.inv <= 0 && P.pos.y < GH - 0.2) flatten('ペッチャンコ！', 22); }
         else if (P.pos.y < m.position.y + GH / 2 - 0.2) {
-          const from = e.type === 'side' ? V(e.side * 30, 0, P.pos.z) : V(cx + (Math.abs(P.pos.x - cx) < 0.4 ? 0 : -Math.sign(P.pos.x - cx) * 0.01), 0, z - 0.01);
-          if (e.type === 'up' && Math.abs(P.pos.x - cx) < 0.4) from.set(cx, 0, z - 2);
-          if (hurt(18, from, 17)) { P.vel.y = 12; showMsg(e.type === 'side' ? 'ドン！' : 'ビョーン！', 0.9); }
+          const from = V(cx + (Math.abs(P.pos.x - cx) < 0.4 ? 0 : -Math.sign(P.pos.x - cx) * 0.01), 0, z - 0.01);
+          if (Math.abs(P.pos.x - cx) < 0.4) from.set(cx, 0, z - 2);
+          if (hurt(18, from, 13)) { P.vel.y = 19; P.launch = 1; showMsg('ふっとべ〜！', 1.1); sfx.boing(); }
         }
       }
     }
     // かたさ（落ちて くる ブロックの 下に いる あいだは かたくしない）
-    const under = e.type === 'drop' && Math.abs(P.pos.x - cx) < GC / 2 + 0.3 && Math.abs(P.pos.z - z) < GC / 2 + 0.3 && P.state !== 'normal';
+    const under = e.type !== 'up' && Math.abs(P.pos.x - (e.type === 'side' ? e.side * (6 - L / 2) : cx)) < L / 2 + 0.3 && Math.abs(P.pos.z - z) < GC / 2 + 0.3 && P.state !== 'normal';
     b.sol.disabled = s < 0.6 || under; refreshSolid(b.sol);
   }
 }

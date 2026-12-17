@@ -745,7 +745,7 @@ function animateRobot(dt, time) {
   }
   if (P.state === 'dead') { R.root.rotation.x = lerp(R.root.rotation.x, -1.4, dt * 5); return; }
   R.root.rotation.set(0, P.facing + (P.spin && P.atkT > 0 ? (1 - P.atkT / P.atkMax) * Math.PI * 2 : 0), 0);
-  if (P.launch > 0) R.root.rotation.x = -(1 - P.launch) * 11;   // くるくる とんでいく
+  if (P.launch > 0) { const a = -Math.min(1, (1 - P.launch) / 0.8) * Math.PI * 4; if (P.launchSide) R.root.rotation.z = a * 0.5; else R.root.rotation.x = a; }   // くるくる とんでいく（さいごは まっすぐ）
   R.body.visible = !(P.inv > 0 && Math.floor(time * 16) % 2 === 0);
   const L = R.legs, A = R.arms;
   const setLimbs = (l0, l1, a0, a1, a0z = 0, a1z = 0, k = 14) => {

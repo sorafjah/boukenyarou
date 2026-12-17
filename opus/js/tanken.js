@@ -149,7 +149,7 @@ function buildBlockRoom() {
   const mk = long => {
     const w = long ? GC * 2 : GC;
     const m = new THREE.Mesh(new THREE.BoxGeometry(w, GH, GC), long ? longMat : unitMat); m.visible = false; m.position.set(0, -100, 0); scene.add(m);
-    const sol = addSolid(m, w, GH, GC, { kind: 'wall' }); sol.disabled = true; occluders.push(m);
+    const sol = addSolid(m, w, GH, GC, { kind: 'wall' }); sol.disabled = true;   // すけない
     const sh = new THREE.Mesh(new THREE.PlaneGeometry(GC - 0.2, GC - 0.2), shMat()); sh.rotation.x = -Math.PI / 2; sh.position.y = 0.05; sh.visible = false; scene.add(sh);
     pool.push({ m, sol, sh, long, used: false });
   };
@@ -186,7 +186,10 @@ function spawnEvent() {
   }
 }
 function releaseEvent(e) { e.blk.used = false; e.blk.m.visible = false; e.blk.m.position.set(0, -100, 0); e.blk.sol.disabled = true; refreshSolid(e.blk.sol); e.blk.sh.visible = false; events.splice(events.indexOf(e), 1); }
+let sideFly = 0;
 function updateBlocks(dt, t) {
+  // よこに ふっとんで → ペラペラ
+  if (sideFly > 0) { sideFly -= dt; if (sideFly <= 0 || Math.abs(P.pos.x) > 5.3) { sideFly = 0; P.launch = 0; P.vel.set(0, 0, 0); flatten('ペッラペラ！', 22); } }
   const inRoom = P.pos.z > -1 && P.pos.z < 36 && P.state === 'normal';
   spawnT -= dt;
   if (spawnT <= 0 && inRoom) { spawnEvent(); spawnT = rand(0.55, 0.9); }
@@ -228,11 +231,11 @@ function updateBlocks(dt, t) {
       if (Math.abs(P.pos.x - bx) < hx && Math.abs(P.pos.z - z) < hz) {
         const bottom = m.position.y - GH / 2;
         if (e.type === 'drop') { if (P.inv <= 0 && P.pos.y < bottom + 2.0) flatten('ペッチャンコ！', 22); }
-        else if (e.type === 'side') { if (P.inv <= 0 && P.pos.y < GH - 0.2) flatten('ペッチャンコ！', 22); }
+        else if (e.type === 'side') { if (P.inv <= 0 && P.pos.y < GH - 0.2 && !(sideFly > 0)) { sideFly = 0.32; P.launch = 0.6; P.launchSide = true; P.vel.set(-e.side * 17, 4, 0); sfx.thud(); addShake(0.2); showMsg('ドーン！', 0.6); } }
         else if (P.pos.y < m.position.y + GH / 2 - 0.2) {
           const from = V(cx + (Math.abs(P.pos.x - cx) < 0.4 ? 0 : -Math.sign(P.pos.x - cx) * 0.01), 0, z - 0.01);
           if (Math.abs(P.pos.x - cx) < 0.4) from.set(cx, 0, z - 2);
-          if (hurt(18, from, 13)) { P.vel.y = 19; P.launch = 1; showMsg('ふっとべ〜！', 1.1); sfx.boing(); }
+          if (hurt(18, from, 13)) { P.vel.x *= 0.12; P.vel.z *= 0.12; P.vel.y = 23; P.launch = 1; P.launchSide = false; showMsg('ふっとべ〜！', 1.1); sfx.boing(); }
         }
       }
     }

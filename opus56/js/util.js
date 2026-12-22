@@ -29,7 +29,7 @@ export function toWorld(u, y, s, out = V()) {
 export function place(o, u, y, s, a = 0) { toWorld(u, y, s, o.position); o.rotation.y = heading(s) - a; return o; }
 
 // ---- 床の高さ・はば ----
-export const PITS = [[13, 15.6], [130, 152]];
+export const PITS = [[12.6, 16], [130, 152]];
 const HK = [[-20, 0], [35, 0], [82, 11], [141, 11], [142, 9], [230, 9]];
 export function baseY(s) { for (let i = 1; i < HK.length; i++) if (s <= HK[i][0]) { const [a, ya] = HK[i - 1], [b, yb] = HK[i]; return lerp(ya, yb, clamp((s - a) / (b - a), 0, 1)); } return 9; }
 export const inPit = s => PITS.some(([a, b]) => s > a && s < b);

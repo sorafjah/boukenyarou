@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#2b1510">
+<meta name="description" content="テンガロンハットのロボがぺらぺらになって進む3Dアクションゲーム">
+<title>冒険野郎 ぺらぺら大作戦</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🤠</text></svg>">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/biz-udpgothic@5/japanese-700.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/biz-udpgothic@5/latin-700.css">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+</head>
+<body>
+<canvas id="cv"></canvas>
+<div id="load">よみこみ中…</div>
+<div id="hud" class="hide">
+  <div class="bar"><i id="hp"></i></div><div class="coin"><span></span><b id="coin">0</b></div>
+  <div id="flat">ぺらぺら<div><i id="flatB"></i></div></div>
+</div>
+<div id="msg"></div><div id="area"></div>
+<div id="touch" class="hide">
+  <div id="stickZone"><div id="stickBase"><div id="stickKnob"></div></div></div>
+  <button id="btnJump" class="b" tabindex="-1">ジャンプ</button><button id="btnAtk" class="b" tabindex="-1">こうげき</button><button id="btnGrab" class="b" tabindex="-1">つかむ</button>
+</div>
+<div id="title">
+  <h1><span>冒険野郎</span><small>ぺらぺら大作戦</small></h1>
+  <button class="go" data-s="0">スタート</button>
+  <div class="mid"><p>とちゅうから</p><div><button data-s="37">大玉の坂</button><button data-s="97">ハンマーの間</button><button data-s="118">風の谷</button><button data-s="160">ガイコツ広間</button></div></div>
+  <div class="foot"><button id="mute">♪ オン</button><span id="best"></span><span class="pc">やじるし・WASD：うごく　スペース：ジャンプ　J：こうげき　K：つかむ</span></div>
+</div>
+<div id="ko" class="panel hide"><div><h2>やられた〜</h2><p>つづける？ <b id="koN">10</b></p><button class="go" id="cont">つづける</button><button id="quit">やめる</button></div></div>
+<div id="clear" class="panel hide"><div><h2>クリア！</h2><div id="res"></div><button class="go" id="again">もういちど</button></div></div>
+<script type="module" src="js/game.js"></script>
+</body>
+</html>
